@@ -2,7 +2,7 @@
 // Проверяет: слияние, защиту от двойного слияния, сверхновую, линию проигрыша, бонусы.
 
 import { createWorld } from '../src/physics.js';
-import { WORLD } from '../src/config.js';
+import { WORLD, MAX_LEVEL } from '../src/config.js';
 
 let failures = 0;
 function assert(cond, msg) {
@@ -21,7 +21,7 @@ function assert(cond, msg) {
   w.spawn(0, -20);
   w.spawn(0, -18); // радиус 9, дистанция 2 -> перекрытие
   for (let i = 0; i < 120; i++) w.step(1 / 120);
-  assert(w.planets.length === 1 && w.planets[0].level === 1, 'два астероида -> одна Луна (level 1)');
+  assert(w.planets.length === 1 && w.planets[0].level === 1, 'два метеорита -> один астероид (level 1)');
   assert(events.length === 1 && events[0] === 1, 'событие onMerge(level 1) вызвано ровно один раз');
 }
 
@@ -76,14 +76,14 @@ function assert(cond, msg) {
   assert(w.gameOver === false, 'несброшенная планета не считается для линии');
 }
 
-// 7. Сверхновая: два Солнца исчезают
+// 7. Большой взрыв: два последних объекта исчезают
 {
   const events = [];
   const w = createWorld({ onMerge: () => {}, onSupernova: () => events.push('nova'), onGameOver: () => {} });
-  w.spawn(10, -40);
-  w.spawn(10, -30); // радиус 55, дистанция 10 -> перекрытие
+  w.spawn(MAX_LEVEL, -40);
+  w.spawn(MAX_LEVEL, -30);
   for (let i = 0; i < 120; i++) w.step(1 / 120);
-  assert(w.planets.length === 0, 'два Солнца -> сверхновая (обе исчезают)');
+  assert(w.planets.length === 0, 'два последних объекта -> Большой взрыв (оба исчезают)');
   assert(events.length === 1 && events[0] === 'nova', 'событие onSupernova вызвано');
 }
 

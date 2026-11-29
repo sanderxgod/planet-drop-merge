@@ -12,7 +12,7 @@ function ensureCtx() {
     if (!AC) return null;
     ctx = new AC();
     master = ctx.createGain();
-    master.gain.value = muted ? 0 : 0.9;
+    master.gain.value = muted ? 0 : 0.8;
     master.connect(ctx.destination);
   }
   if (ctx.state === 'suspended') {
@@ -28,7 +28,7 @@ export function unlock() {
 
 export function setMuted(m) {
   muted = !!m;
-  if (master) master.gain.value = muted ? 0 : 0.9;
+  if (master) master.gain.value = muted ? 0 : 0.8;
 }
 
 export function isMuted() {
@@ -91,12 +91,14 @@ export function playDrop() {
 }
 
 // Слияние: приятный "звон" с высотой, растущей с уровнем.
-export function playMerge(level = 0) {
-  const base = 220 * Math.pow(2, Math.min(level, 10) / 12);
-  tone(base, 0.28, 'sine', 0.28, 0, base * 1.02);
-  tone(base * 1.5, 0.34, 'triangle', 0.2, 0.04, base * 1.5);
-  tone(base * 2, 0.4, 'sine', 0.12, 0.08, base * 2);
-  noiseBurst(0.08, 0.12, 0);
+export function playMerge(level = 0, combo = 1) {
+  const lvlShift = Math.min(level, 15) / 12;
+  const comboShift = Math.min(Math.max(0, combo - 1), 10) / 12;
+  const base = 220 * Math.pow(2, lvlShift + comboShift);
+  tone(base, 0.26, 'sine', 0.26, 0, base * 1.02);
+  tone(base * 1.5, 0.32, 'triangle', 0.18, 0.04, base * 1.5);
+  tone(base * 2, 0.38, 'sine', 0.1, 0.08, base * 2);
+  noiseBurst(0.07, 0.1, 0);
 }
 
 export function playSupernova() {

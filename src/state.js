@@ -1,7 +1,7 @@
 // state.js — машина состояний, очки, комбо, очередь, уровни, события, фичи, пауза.
 
 import {
-  GAME, MAX_LEVEL, PLANETS, SUPERNOVA_SCORE,
+  GAME, MAX_LEVEL, PLANETS, BIG_BANG_SCORE,
   scoreForNewLevel, COMBO_WINDOW,
 } from './config.js';
 import { LEVELS, levelIndexForScore } from './config/levels.js';
@@ -29,6 +29,7 @@ export function createGame() {
     manualPause: false,
     autoPause: false,
     score: 0,
+    displayScore: 0,
     best: 0,
     bestHardcore: 0,
     soundOn: true,
@@ -43,6 +44,7 @@ export function createGame() {
 
     queue: [],           // [{kind:'planet',level} | {kind:'special',special}]
     aimX: 0,
+    aimSmoothX: 0,
     dropCooldownTimer: 0,
     freeShakeUsed: 0,
     lastInterstitialAt: -1e9,
@@ -231,7 +233,13 @@ export function createGame() {
     const mult = game.combo + fastRhythmBonus;
     const pts = scoreForNewLevel(newLevel) * mult * game.scoreMult();
     game.addScore(pts);
+    const prevMax = game.maxLevel;
     game.maxLevel = Math.max(game.maxLevel, newLevel);
+    if (newLevel >= 11 && newLevel > prevMax) {
+      const nm = game.lang === 'en' ? PLANETS[newLevel].nameEn : PLANETS[newLevel].nameRu;
+      game.addToast('★ ' + t('newPlanet') + ': ' + nm, '#7fd17f');
+      audio.playQuest();
+    }
 
     game.shakeFlash = Math.max(game.shakeFlash, 0.28);
     game.shakeStrength = Math.max(game.shakeStrength, 1 + newLevel * 0.6);
@@ -243,7 +251,7 @@ export function createGame() {
     particles.burst(x, y, color, 16, 240);
     particles.ring(x, y, '#ffffff', 4, 60, 2.5);
     particles.ring(x, y, color, 6, 90, 2, 0.5);
-    audio.playMerge(newLevel);
+    audio.playMerge(newLevel, game.combo);
 
     const r = PLANETS[Math.min(newLevel, MAX_LEVEL)].radius;
     particles.floatText(x, y - r * 0.6, '+' + Math.round(pts), '#ffffff', 22);
@@ -256,21 +264,29 @@ export function createGame() {
   };
 
   game.onSupernova = function (x, y) {
-    const pts = SUPERNOVA_SCORE * Math.max(1, game.combo) * game.scoreMult();
+    const pts = BIG_BANG_SCORE * Math.max(1, game.combo) * game.scoreMult();
     game.addScore(pts);
-    game.shakeFlash = Math.max(game.shakeFlash, 0.5);
-    game.shakeStrength = Math.max(game.shakeStrength, 9);
-    particles.burst(x, y, '#ffffff', 40, 420);
-    particles.burst(x, y, '#ffdf66', 30, 360);
-    particles.ring(x, y, '#ffffff', 8, 130, 4, 0.7);
-    particles.ring(x, y, '#ffdf66', 2, 90, 3, 0.6);
-    particles.floatText(x, y, '+' + Math.round(pts), '#ffdf66', 30, -50);
+    game.shakeFlash = Math.max(game.shakeFlash, 0.7);
+    game.shakeStrength = Math.max(game.shakeStrength, 14);
+    particles.burst(x, y, '#ffffff', 60, 600);
+    particles.burst(x, y, '#ffdf66', 40, 480);
+    particles.burst(x, y, '#ff9a5a', 30, 400);
+    particles.ring(x, y, '#ffffff', 10, 210, 6, 1.0);
+    particles.ring(x, y, '#ffdf66', 4, 140, 4, 0.9);
+    particles.floatText(x, y, '💥 BIG BANG!', '#ffdf66', 34, -50);
+    particles.floatText(x, y - 28, '+' + Math.round(pts), '#ffffff', 26, -40);
     audio.playSupernova();
   };
 
   game.onJoker = function (newLevel, x, y) {
     game.addScore(scoreForNewLevel(Math.max(0, newLevel - 1)) * game.scoreMult());
+    const prevMaxJ = game.maxLevel;
     game.maxLevel = Math.max(game.maxLevel, newLevel);
+    if (newLevel >= 11 && newLevel > prevMaxJ) {
+      const nm = game.lang === 'en' ? PLANETS[newLevel].nameEn : PLANETS[newLevel].nameRu;
+      game.addToast('★ ' + t('newPlanet') + ': ' + nm, '#7fd17f');
+      audio.playQuest();
+    }
     particles.burst(x, y, '#b7ffd0', 20, 260);
     particles.ring(x, y, '#b7ffd0', 4, 80, 2.5, 0.5);
     particles.floatText(x, y - 30, t('joker') + '!', '#b7ffd0', 20, -46);
@@ -367,12 +383,14 @@ export function createGame() {
     game.world.reset();
     particles.clear();
     game.score = 0;
+    game.displayScore = 0;
     game.newBest = false;
     game.combo = 1;
     game.maxCombo = 1;
     game.lastMergeAt = -1e9;
     game.maxLevel = 0;
     game.aimX = 0;
+    game.aimSmoothX = 0;
     game.dropCooldownTimer = 0;
     game.freeShakeUsed = 0;
     game.shakeFlash = 0;
@@ -482,6 +500,8 @@ export function createGame() {
     game.dropCooldownTimer = Math.max(0, game.dropCooldownTimer - dt);
     game.shakeFlash = Math.max(0, game.shakeFlash - dt);
     game.bannerTimer = Math.max(0, game.bannerTimer - dt);
+    game.displayScore += (game.score - game.displayScore) * Math.min(1, dt * 12);
+    game.aimSmoothX += (game.aimX - game.aimSmoothX) * Math.min(1, dt * 16);
     if (game.levelFade < 1) game.levelFade = Math.min(1, game.levelFade + dt / 1.2);
 
     const wasPaused = game.paused;

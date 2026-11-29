@@ -39,6 +39,7 @@ const RU = {
   blackHole: 'Мини-чёрная дыра',
   quests: 'Задания',
   difficulty: 'Сложность',
+  newPlanet: 'Открыта новая планета',
 };
 
 const EN = {
@@ -80,6 +81,7 @@ const EN = {
   blackHole: 'Mini black hole',
   quests: 'Quests',
   difficulty: 'Difficulty',
+  newPlanet: 'New planet unlocked',
 };
 
 let lang = 'ru';

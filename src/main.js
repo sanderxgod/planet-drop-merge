@@ -56,6 +56,7 @@ async function handleButton(id) {
     case 'sound':
       audio.unlock();
       game.toggleSound();
+      audio.playClick();
       break;
     case 'pause':
       game.togglePause();
@@ -64,9 +65,11 @@ async function handleButton(id) {
       game.resume();
       break;
     case 'pauseRestart':
+      audio.playClick();
       game.startGame();
       break;
     case 'pauseMenu':
+      audio.playClick();
       game.goToMenu();
       break;
     case 'pauseLang':
@@ -75,6 +78,7 @@ async function handleButton(id) {
     case 'mode':
       audio.unlock();
       game.toggleMode();
+      audio.playClick();
       break;
     default:
       break;

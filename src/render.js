@@ -21,6 +21,7 @@ let buttons = [];      // {id,x,y,w,h} в экранных координата�
 let stars = [];        // слои звёзд (параллакс)
 let nebula = [];       // детерминированные пятна туманности
 let pointer = { x: -9999, y: -9999, down: false };
+let promo = { on: false, hideGlass: false };
 
 const TAU = Math.PI * 2;
 
@@ -45,6 +46,7 @@ export function resize(width, height) {
 
 export function setPointer(x, y) { pointer.x = x; pointer.y = y; }
 export function setPointerDown(d) { pointer.down = d; }
+export function setPromo(p) { promo = p || { on: false }; }
 
 function seedStars() {
   stars = [];
@@ -128,6 +130,18 @@ export function render(game) {
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   drawBackground(game);
+
+  // промо-режим: только фон + планеты (генерация артов без UI)
+  if (promo.on) {
+    ctx.save();
+    ctx.translate(view.ox, view.oy);
+    ctx.scale(view.scale, view.scale);
+    if (!promo.hideGlass) drawGlass(game);
+    drawPlanets(game);
+    drawParticles();
+    ctx.restore();
+    return;
+  }
 
   // тряска камеры (сила зависит от shakeStrength)
   let shx = 0, shy = 0;
@@ -339,12 +353,22 @@ function drawAimGuide(game) {
   const item = game.queue[0] || { kind: 'planet', level: 0 };
   const isSpecial = item.kind === 'special';
   const r = isSpecial ? (item.special === 'blackhole' ? SPECIAL.blackHoleRadius : 14) : radiusOf(item.level);
-  const x = clamp(game.aimX, -WORLD.width / 2 + r, WORLD.width / 2 - r);
+  const x = clamp(game.aimSmoothX ?? game.aimX, -WORLD.width / 2 + r, WORLD.width / 2 - r);
   const y = WORLD.spawnY;
-  const bottomY = WORLD.lossLineY + 40;
+
+  // умная линия: до поверхности первой планеты под прицелом или до дна
+  let endY = WORLD.height;
+  for (const p of game.world.planets) {
+    const dx = p.x - x;
+    if (Math.abs(dx) <= p.r && p.y > y) {
+      const top = p.y - Math.sqrt(Math.max(0, p.r * p.r - dx * dx));
+      if (top < endY) endY = top;
+    }
+  }
+  endY = Math.max(y + r + 4, endY);
 
   ctx.save();
-  const grad = ctx.createLinearGradient(0, y + r, 0, bottomY);
+  const grad = ctx.createLinearGradient(0, y + r, 0, endY);
   grad.addColorStop(0, 'rgba(127, 208, 255, 0.7)');
   grad.addColorStop(1, 'rgba(127, 208, 255, 0.05)');
   ctx.strokeStyle = grad;
@@ -352,14 +376,15 @@ function drawAimGuide(game) {
   ctx.setLineDash([5, 8]);
   ctx.beginPath();
   ctx.moveTo(x, y + r + 4);
-  ctx.lineTo(x, bottomY);
+  ctx.lineTo(x, endY);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  ctx.strokeStyle = 'rgba(127, 208, 255, 0.9)';
-  ctx.lineWidth = 2;
+  // полупрозрачный контур посадки
+  ctx.strokeStyle = 'rgba(127, 208, 255, 0.35)';
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.arc(x, bottomY, 6, 0, TAU);
+  ctx.ellipse(x, endY, r, r * 0.35, 0, 0, TAU);
   ctx.stroke();
   ctx.restore();
 
@@ -397,11 +422,11 @@ function drawPlanets(game) {
   for (const p of game.world.planets) {
     const s = spawnScale(time - p.born);
     if (p.special) drawSpecialBody(p.x, p.y, p.special, p.r * s);
-    else drawPlanetBody(p.x, p.y, p.level, p.r * s, p.id);
+    else drawPlanetBody(p.x, p.y, p.level, p.r * s, p.id, p.id * 0.9 + time * 0.12);
   }
 }
 
-function drawPlanetBody(x, y, level, r, seed = 1) {
+function drawPlanetBody(x, y, level, r, seed = 1, spin = 0) {
   const def = PLANETS[level];
   const c0 = def.colors[0];
   const c1 = def.colors[1];
@@ -421,16 +446,15 @@ function drawPlanetBody(x, y, level, r, seed = 1) {
     ctx.beginPath(); ctx.arc(0, 0, r * 1.35, 0, TAU); ctx.fill();
   }
 
-  // Солнце: корона + свечение
-  if (type === 'star') {
-    const glow = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 2.6);
-    glow.addColorStop(0, 'rgba(255, 224, 130, 0.6)');
-    glow.addColorStop(0.5, 'rgba(255, 160, 60, 0.25)');
-    glow.addColorStop(1, 'rgba(255, 120, 30, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath(); ctx.arc(0, 0, r * 2.6, 0, TAU); ctx.fill();
-    drawCorona(r);
-  }
+  // свечение звёздных типов
+  if (type === 'star') drawStarGlow(r, '255,224,130', '255,160,60', 2.6);
+  else if (type === 'redDwarf') drawStarGlow(r, '255,150,90', '200,60,30', 2.0);
+  else if (type === 'blueGiant') drawStarGlow(r, '180,210,255', '90,140,255', 2.4);
+  else if (type === 'neutron') drawStarGlow(r, '190,235,255', '110,170,220', 2.2);
+  else if (type === 'blackhole') drawStarGlow(r, '255,154,90', '160,60,20', 2.8);
+
+  if (type === 'star') drawCorona(r);
+  else if (type === 'redDwarf') drawFlare(r);
 
   // задняя половина кольца Сатурна
   if (type === 'ringed') {
@@ -452,15 +476,27 @@ function drawPlanetBody(x, y, level, r, seed = 1) {
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
 
-  // детали (внутри круга)
+  // чёрная дыра: тёмное ядро
+  if (type === 'blackhole') {
+    ctx.fillStyle = '#000';
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.55, 0, TAU); ctx.fill();
+  }
+
+  // детали (внутри круга), текстуры медленно вращаются
   ctx.save();
   ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.clip();
+  ctx.rotate(spin);
   if (type === 'asteroid' || type === 'moon' || type === 'rocky') drawCraters(r, rnd, type === 'asteroid');
   else if (type === 'atmo') drawSwirls(r, rnd);
   else if (type === 'earth') drawContinents(r, rnd);
   else if (type === 'gas') drawStripes(r, rnd, true);
   else if (type === 'ice') drawStripes(r, rnd, false);
+  else if (type === 'blueGiant') drawProminences(r, rnd);
   ctx.restore();
+
+  // пульсар: вращающиеся джеты; чёрная дыра: аккреционный диск
+  if (type === 'neutron') drawBeams(r);
+  if (type === 'blackhole') drawAccretion(r);
 
   // передняя половина кольца
   if (type === 'ringed') {
@@ -503,6 +539,76 @@ function drawCorona(r) {
     ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+function drawStarGlow(r, c0, c1, mult) {
+  const glow = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, r * mult);
+  glow.addColorStop(0, 'rgba(' + c0 + ',0.55)');
+  glow.addColorStop(0.5, 'rgba(' + c1 + ',0.22)');
+  glow.addColorStop(1, 'rgba(' + c1 + ',0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(0, 0, r * mult, 0, TAU); ctx.fill();
+}
+
+function drawFlare(r) {
+  const tNow = performance.now() / 1000;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 150, 90, 0.5)';
+  ctx.lineWidth = Math.max(1, r * 0.05);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * TAU + Math.sin(tNow + i) * 0.1;
+    const len = r * (1.2 + 0.15 * Math.sin(tNow * 3 + i));
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * r * 0.9, Math.sin(a) * r * 0.9);
+    ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawProminences(r, rnd) {
+  ctx.strokeStyle = 'rgba(210, 235, 255, 0.5)';
+  ctx.lineWidth = r * 0.04;
+  for (let i = 0; i < 4; i++) {
+    const a = rnd() * TAU;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * r * 0.7, Math.sin(a) * r * 0.7, r * 0.35, a, a + 1.2);
+    ctx.stroke();
+  }
+}
+
+function drawBeams(r) {
+  const tNow = performance.now() / 1000;
+  ctx.save();
+  ctx.rotate(tNow * 3);
+  for (let i = 0; i < 2; i++) {
+    const a = i * Math.PI;
+    const grad = ctx.createLinearGradient(Math.cos(a) * r * 0.5, Math.sin(a) * r * 0.5, Math.cos(a) * r * 2.2, Math.sin(a) * r * 2.2);
+    grad.addColorStop(0, 'rgba(190,235,255,0.8)');
+    grad.addColorStop(1, 'rgba(190,235,255,0)');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = r * 0.12;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * r * 0.6, Math.sin(a) * r * 0.6);
+    ctx.lineTo(Math.cos(a) * r * 2.2, Math.sin(a) * r * 2.2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawAccretion(r) {
+  ctx.save();
+  ctx.rotate(0.22);
+  const g = ctx.createLinearGradient(-r * 1.5, 0, r * 1.5, 0);
+  g.addColorStop(0, 'rgba(255,154,90,0.15)');
+  g.addColorStop(0.3, 'rgba(255,180,90,0.7)');
+  g.addColorStop(0.5, 'rgba(255,220,140,0.9)');
+  g.addColorStop(0.7, 'rgba(255,180,90,0.7)');
+  g.addColorStop(1, 'rgba(255,154,90,0.15)');
+  ctx.strokeStyle = g;
+  ctx.lineWidth = r * 0.26;
+  ctx.beginPath(); ctx.ellipse(0, 0, r * 1.35, r * 0.4, 0, 0, TAU); ctx.stroke();
   ctx.restore();
 }
 
@@ -704,7 +810,7 @@ function drawDesktopHUD(game) {
   text(t('tagline'), cx, 62, 11, COLORS.textDim, 'center');
 
   text(t('score'), cx, 102, 13, COLORS.textDim, 'center');
-  text(String(game.score), cx, 136, 38, COLORS.text, 'center', true);
+  text(String(Math.round(game.displayScore)), cx, 136, 38, COLORS.text, 'center', true);
   text(t('best'), cx, 176, 12, COLORS.textDim, 'center');
   text(String(game.getBest()), cx, 200, 22, COLORS.accent, 'center', true);
 
@@ -739,11 +845,11 @@ function drawDesktopHUD(game) {
 
 function drawChain(cx, topY, game) {
   let y = topY;
-  const itemH = 22;
+  const itemH = 18;
   for (let lvl = 0; lvl <= MAX_LEVEL; lvl++) {
     const reached = lvl <= game.maxLevel;
     const isGoal = lvl === MAX_LEVEL;
-    const r = 5 + lvl * 0.8;
+    const r = 3.5 + lvl * 0.6;
     ctx.globalAlpha = reached ? 1 : 0.32;
     drawPlanetBody(cx, y + r, lvl, r, 5000 + lvl);
     ctx.globalAlpha = 1;
@@ -765,7 +871,7 @@ function drawMobileHUD(game) {
   panel(8, 8, cssW - 16, tb - 12);
   const cy = 8 + (tb - 12) / 2;
   text(t('score'), 22, cy - 10, 10, COLORS.textDim, 'left');
-  text(String(game.score), 22, cy + 9, 22, COLORS.text, 'left', true);
+  text(String(Math.round(game.displayScore)), 22, cy + 9, 22, COLORS.text, 'left', true);
   text(t('best') + ' ' + game.getBest(), cssW - 96, cy, 11, COLORS.accent, 'right', true);
   const nxt = game.queue[1] || { kind: 'planet', level: 0 };
   if (nxt.kind === 'special') drawSpecialBody(cssW / 2 + 20, cy, nxt.special, 13);
@@ -826,7 +932,7 @@ function drawGameOver(game) {
   const cy = cssH / 2;
   text(t('gameOver'), cx, cy - 140, 36, COLORS.danger, 'center', true);
   text(t('score'), cx, cy - 100, 14, COLORS.textDim, 'center');
-  text(String(game.score), cx, cy - 60, 54, COLORS.text, 'center', true);
+  text(String(Math.round(game.displayScore)), cx, cy - 60, 54, COLORS.text, 'center', true);
   text(t('best') + ': ' + game.getBest(), cx, cy - 16, 20, COLORS.accent, 'center', true);
   if (game.newBest) {
     const p = 0.5 + 0.5 * Math.sin(performance.now() / 1000 * 8);
@@ -851,7 +957,7 @@ function drawPauseOverlay(game) {
   text(t('paused'), cx, y + 44, 30, COLORS.text, 'center', true);
 
   const lvl = LEVELS[game.levelIdx];
-  text(t('score') + ': ' + game.score, cx, y + 96, 18, COLORS.text, 'center', true);
+  text(t('score') + ': ' + Math.round(game.displayScore), cx, y + 96, 18, COLORS.text, 'center', true);
   text(t('levelLabel') + ' ' + lvl.id + ' · ' + levelName(lvl, getLang()), cx, y + 124, 14, COLORS.accent, 'center', true);
   text(t('best') + ': ' + game.getBest(), cx, y + 150, 15, COLORS.textDim, 'center', true);
 

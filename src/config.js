@@ -1,22 +1,27 @@
 // config.js — все константы, баланс и параметры игры Planet Drop Merge.
 // Мир задаётся в "мировых" координатах (world units) и масштабируется на экран.
 
-export const MAX_LEVEL = 10; // 11 уровней: 0..10 (астероид -> Солнце)
+export const MAX_LEVEL = 15; // 16 уровней: 0..15 (Метеорит -> Чёрная дыра)
 
 // --- Уровни планет -------------------------------------------------------
-// type: asteroid|moon|rocky|atmo|earth|ice|gas|ringed|star
+// type: asteroid|moon|rocky|atmo|earth|ice|gas|ringed|redDwarf|star|blueGiant|neutron|blackhole
 export const PLANETS = [
-  { nameRu: 'Астероид',  nameEn: 'Asteroid', radius: 9,    colors: ['#8f8f8f', '#5b5b5b'], accent: '#c7c7c7', type: 'asteroid' },
-  { nameRu: 'Луна',      nameEn: 'Moon',     radius: 11,   colors: ['#d6d6d6', '#8f8f8f'], accent: '#efefef', type: 'moon' },
-  { nameRu: 'Меркурий',  nameEn: 'Mercury',  radius: 13.5, colors: ['#a89a8a', '#6e6150'], accent: '#c8b9a6', type: 'rocky' },
-  { nameRu: 'Марс',      nameEn: 'Mars',     radius: 16.5, colors: ['#e0704a', '#9a3c22'], accent: '#f2a57f', type: 'rocky' },
-  { nameRu: 'Венера',    nameEn: 'Venus',    radius: 20,   colors: ['#ecd27c', '#c0963a'], accent: '#f7e7b0', type: 'atmo' },
-  { nameRu: 'Земля',     nameEn: 'Earth',    radius: 24,   colors: ['#4f96e0', '#22559b'], accent: '#7fd17f', type: 'earth' },
-  { nameRu: 'Нептун',    nameEn: 'Neptune',  radius: 29,   colors: ['#5c7fe0', '#2b3f9b'], accent: '#9fb6f0', type: 'ice' },
-  { nameRu: 'Уран',      nameEn: 'Uranus',   radius: 34,   colors: ['#6fd8d8', '#3796a0'], accent: '#c0f0f0', type: 'ice' },
-  { nameRu: 'Сатурн',    nameEn: 'Saturn',   radius: 40,   colors: ['#ecd08a', '#c0964a'], accent: '#f7e7b0', type: 'ringed' },
-  { nameRu: 'Юпитер',    nameEn: 'Jupiter',  radius: 47,   colors: ['#d9a06a', '#a86a3e'], accent: '#f2c9a0', type: 'gas' },
-  { nameRu: 'Солнце',    nameEn: 'Sun',      radius: 55,   colors: ['#ffdf66', '#ff8c2e'], accent: '#fff3b0', type: 'star' },
+  { nameRu: 'Метеорит',     nameEn: 'Meteorite',   radius: 8,    colors: ['#7a6a5a', '#4a3e34'], accent: '#b09a88', type: 'asteroid' },
+  { nameRu: 'Астероид',     nameEn: 'Asteroid',    radius: 10,   colors: ['#8f8f8f', '#5b5b5b'], accent: '#c7c7c7', type: 'asteroid' },
+  { nameRu: 'Луна',         nameEn: 'Moon',        radius: 12,   colors: ['#d6d6d6', '#8f8f8f'], accent: '#efefef', type: 'moon' },
+  { nameRu: 'Меркурий',     nameEn: 'Mercury',     radius: 14.5, colors: ['#a89a8a', '#6e6150'], accent: '#c8b9a6', type: 'rocky' },
+  { nameRu: 'Марс',         nameEn: 'Mars',        radius: 17,   colors: ['#e0704a', '#9a3c22'], accent: '#f2a57f', type: 'rocky' },
+  { nameRu: 'Венера',       nameEn: 'Venus',       radius: 20,   colors: ['#ecd27c', '#c0963a'], accent: '#f7e7b0', type: 'atmo' },
+  { nameRu: 'Земля',        nameEn: 'Earth',       radius: 23.5, colors: ['#4f96e0', '#22559b'], accent: '#7fd17f', type: 'earth' },
+  { nameRu: 'Нептун',       nameEn: 'Neptune',     radius: 27,   colors: ['#5c7fe0', '#2b3f9b'], accent: '#9fb6f0', type: 'ice' },
+  { nameRu: 'Уран',         nameEn: 'Uranus',      radius: 30.5, colors: ['#6fd8d8', '#3796a0'], accent: '#c0f0f0', type: 'ice' },
+  { nameRu: 'Сатурн',       nameEn: 'Saturn',      radius: 34,   colors: ['#ecd08a', '#c0964a'], accent: '#f7e7b0', type: 'ringed' },
+  { nameRu: 'Юпитер',       nameEn: 'Jupiter',     radius: 37.5, colors: ['#d9a06a', '#a86a3e'], accent: '#f2c9a0', type: 'gas' },
+  { nameRu: 'Красный карлик', nameEn: 'Red dwarf', radius: 41,   colors: ['#ff7a4a', '#b03020'], accent: '#ffb07a', type: 'redDwarf' },
+  { nameRu: 'Солнце',       nameEn: 'Sun',         radius: 44.5, colors: ['#ffdf66', '#ff8c2e'], accent: '#fff3b0', type: 'star' },
+  { nameRu: 'Голубой гигант', nameEn: 'Blue giant', radius: 48,  colors: ['#a0c8ff', '#2e5aa0'], accent: '#d0e8ff', type: 'blueGiant' },
+  { nameRu: 'Пульсар',      nameEn: 'Pulsar',      radius: 51.5, colors: ['#b0e8ff', '#3a7aa0'], accent: '#e0f8ff', type: 'neutron' },
+  { nameRu: 'Чёрная дыра',  nameEn: 'Black hole',  radius: 55,   colors: ['#2a0a10', '#000000'], accent: '#ff9a5a', type: 'blackhole' },
 ];
 
 export const radiusOf = (level) => PLANETS[Math.min(level, MAX_LEVEL)].radius;
@@ -45,8 +50,8 @@ export const PHYSICS = {
 
 // --- Скоринг -------------------------------------------------------------
 // Очки за создание планеты нового уровня (индекс = новый уровень).
-export const SCORE_TABLE = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048];
-export const SUPERNOVA_SCORE = 4096; // слияние двух Солнц
+export const SCORE_TABLE = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536];
+export const BIG_BANG_SCORE = 200000; // слияние двух Чёрных дыр ("Большой взрыв")
 export const COMBO_WINDOW = 1.5;      // окно для наращивания комбо, сек
 
 // --- Очередь сброса ------------------------------------------------------
@@ -80,6 +85,6 @@ export const COLORS = {
 export const clamp = (v, min, max) => (v < min ? min : v > max ? max : v);
 
 export function scoreForNewLevel(newLevel) {
-  if (newLevel > MAX_LEVEL) return SUPERNOVA_SCORE;
-  return SCORE_TABLE[newLevel] ?? SUPERNOVA_SCORE;
+  if (newLevel > MAX_LEVEL) return BIG_BANG_SCORE;
+  return SCORE_TABLE[newLevel] ?? BIG_BANG_SCORE;
 }
