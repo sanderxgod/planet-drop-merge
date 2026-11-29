@@ -51,11 +51,11 @@
 | Этап | Содержание | Роль (агент) | Статус |
 |------|-----------|--------------|--------|
 | 0 | Анализ, стек, план, структура | Architect | ✅ done |
-| 1 | Скаффолдинг: `.vscode`, `.gitignore`, `package.json`, `index.html`, `styles.css`, SDK-мок | DevOps + Architect | ⏳ |
-| 2 | Ядро: `config`, `physics` (движок, слияние, линия проигрыша), `state` | Physics & Core | ⏳ |
-| 3 | Рендер + эффекты: планеты, частицы, UI, адаптив; аудио | Canvas & Audio | ⏳ |
-| 4 | SDK: инициализация, реклама, пауза/резюме, локализация, хранение | Yandex SDK & QA | ⏳ |
-| 5 | Сборка архива, Git, GitHub Actions, деплой, QA-аудит | DevOps + QA | ⏳ |
+| 1 | Скаффолдинг: `.vscode`, `.gitignore`, `package.json`, `index.html`, `styles.css`, SDK-мок | DevOps + Architect | ✅ done |
+| 2 | Ядро: `config`, `physics` (движок, слияние, линия проигрыша), `state` | Physics & Core | ✅ done |
+| 3 | Рендер + эффекты: планеты, частицы, UI, адаптив; аудио | Canvas & Audio | ✅ done |
+| 4 | SDK: инициализация, реклама, пауза/резюме, локализация, хранение | Yandex SDK & QA | ✅ done |
+| 5 | Сборка архива, Git, GitHub Actions, деплой, QA-аудит | DevOps + QA | ✅ done (деплой — ждёт URL репозитория) |
 
 ## 5. Критерии приёмки
 
@@ -71,4 +71,13 @@
 
 ## 6. Журнал изменений
 
-_(обновляется после каждого этапа)_
+- Этап 0: выбран zero-build стек (JS ES-модули + Canvas 2D, без Node/Vite) — обоснование в разделе 2.
+- Этап 1: скаффолдинг — `.vscode` (settings/tasks), `.gitignore`, `package.json`, `index.html`, `styles.css`, профили субагентов в `.agents/`.
+- Этап 2: ядро — `config.js` (11 уровней, баланс), `physics.js` (sub-stepping 1/120, 8 итераций солвера, слияние с `isMerging`, линия проигрыша, бонусы), `state.js` (машина состояний, комбо, очередь), `particles.js`, `audio.js`, `i18n.js`, `sdk.js`.
+- Этап 3: рендер — процедурные планеты (кратеры, кольца, полосы, свечение), адаптивный UI (ПК/мобильный), `input.js`, `main.js` (цикл rAF).
+- Этап 4: SDK — инициализация с моком, `LoadingAPI/GameplayAPI`, пауза/резюме, реклама, хранение, RU/EN.
+- Этап 5: сборка — `scripts/build-yandex.ps1` (архив 22 КБ, index.html в корне), `scripts/lint.ps1`, `scripts/selftest.mjs` (11 headless-тестов физики пройдены), `.github/workflows/deploy.yml`.
+- Валидация: `node --check` всех 10 модулей — OK; аудит импортов — 19 ссылок, 0 ошибок; smoke-тест машины состояний — OK.
+- Git: 4 осмысленных коммита, ветка `main`.
+
+_(ожидает: URL пустого GitHub-репозитория для `git push` и активации GitHub Pages)_
