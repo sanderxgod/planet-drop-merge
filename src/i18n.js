@@ -32,6 +32,13 @@ const RU = {
   levelUp: 'УРОВЕНЬ {n}',
   eventIncoming: '{name} приближается!',
   modifier: '{name}',
+  fever: 'FEVER!',
+  questDone: 'Задание выполнено!',
+  reward: '+1 бонус',
+  joker: 'Комета-джокер',
+  blackHole: 'Мини-чёрная дыра',
+  quests: 'Задания',
+  difficulty: 'Сложность',
 };
 
 const EN = {
@@ -66,6 +73,13 @@ const EN = {
   levelUp: 'LEVEL {n}',
   eventIncoming: '{name} incoming!',
   modifier: '{name}',
+  fever: 'FEVER!',
+  questDone: 'Quest complete!',
+  reward: '+1 bonus',
+  joker: 'Comet joker',
+  blackHole: 'Mini black hole',
+  quests: 'Quests',
+  difficulty: 'Difficulty',
 };
 
 let lang = 'ru';

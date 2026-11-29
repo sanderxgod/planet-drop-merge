@@ -147,9 +147,34 @@ export function playEventWarn() {
   tone(660, 0.14, 'square', 0.13, 0.2);
 }
 
+// Fever-режим.
+export function playFever() {
+  const notes = [523, 659, 784, 1046, 1318, 1568];
+  notes.forEach((f, i) => tone(f, 0.16, 'triangle', 0.2, i * 0.06));
+}
+
+// Комета-джокер.
+export function playJoker() {
+  tone(880, 0.18, 'sine', 0.2, 0, 1400);
+  tone(1760, 0.3, 'sine', 0.14, 0.06, 2200);
+}
+
+// Поглощение чёрной дырой.
+export function playAbsorb() {
+  tone(300, 0.25, 'sawtooth', 0.16, 0, 80);
+  noiseBurst(0.15, 0.12, 0);
+}
+
+// Выполнение задания.
+export function playQuest() {
+  const notes = [784, 1046, 1318];
+  notes.forEach((f, i) => tone(f, 0.2, 'triangle', 0.2, i * 0.08));
+}
+
 export default {
   unlock, setMuted, isMuted,
   playDrop, playMerge, playSupernova, playGameOver,
   playClick, playShake, playReward, playWarning,
   playFanfare, playPause, playEventWarn,
+  playFever, playJoker, playAbsorb, playQuest,
 };

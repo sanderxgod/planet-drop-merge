@@ -8,6 +8,8 @@
 const LS_BEST = 'pdm_best';
 const LS_SOUND = 'pdm_sound';
 const LS_LANG = 'pdm_lang';
+const LS_BEST_HARD = 'pdm_best_hardcore';
+const LS_MODE = 'pdm_mode';
 
 let ysdk = null;
 let mock = true;
@@ -50,24 +52,32 @@ function onFocus() { hasFocus = true; recomputeLifecycle(); }
 // --- локальное хранилище (fallback) --------------------------------------
 function loadLocal() {
   let best = 0;
+  let bestHardcore = 0;
   let sound = true;
   let lang = null;
+  let mode = null;
   try {
     const b = parseInt(localStorage.getItem(LS_BEST) || '0', 10);
     if (!Number.isNaN(b)) best = b;
+    const bh = parseInt(localStorage.getItem(LS_BEST_HARD) || '0', 10);
+    if (!Number.isNaN(bh)) bestHardcore = bh;
     const s = localStorage.getItem(LS_SOUND);
     if (s !== null) sound = s === '1';
     const l = localStorage.getItem(LS_LANG);
     if (l) lang = l;
+    const m = localStorage.getItem(LS_MODE);
+    if (m) mode = m;
   } catch (e) { /* ignore */ }
-  return { best, sound, lang };
+  return { best, bestHardcore, sound, lang, mode };
 }
 
 function saveLocal(data) {
   try {
     if (typeof data.best === 'number') localStorage.setItem(LS_BEST, String(Math.round(data.best)));
+    if (typeof data.bestHardcore === 'number') localStorage.setItem(LS_BEST_HARD, String(Math.round(data.bestHardcore)));
     if (typeof data.sound === 'boolean') localStorage.setItem(LS_SOUND, data.sound ? '1' : '0');
     if (typeof data.lang === 'string') localStorage.setItem(LS_LANG, data.lang);
+    if (typeof data.mode === 'string') localStorage.setItem(LS_MODE, data.mode);
   } catch (e) { /* ignore */ }
 }
 
@@ -127,9 +137,11 @@ export async function loadData() {
       const player = await ysdk.getPlayer();
       const d = (await player.getData()) || {};
       const best = Number(d.best) || 0;
+      const bestHardcore = Number(d.bestHardcore) || 0;
       const sound = d.sound !== false;
       const lang = d.lang || null;
-      return { best, sound, lang };
+      const mode = d.mode || null;
+      return { best, bestHardcore, sound, lang, mode };
     } catch (e) { /* fallback ниже */ }
   }
   return loadLocal();
@@ -142,8 +154,10 @@ export async function saveData(data) {
       const player = await ysdk.getPlayer();
       await player.setData({
         best: Math.round(data.best || 0),
+        bestHardcore: Math.round(data.bestHardcore || 0),
         sound: !!data.sound,
         lang: data.lang || undefined,
+        mode: data.mode || undefined,
       });
     } catch (e) { /* ignore */ }
   }
