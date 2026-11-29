@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="description" content="Planet Drop Merge — физическая головоломка в космическом стиле" />
+  <title>Planet Drop Merge</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <!-- Официальный SDK Яндекс Игр (при недоступности игра работает с локальным моком) -->
+  <script src="https://yandex.ru/games/sdk/v2"></script>
+</head>
+<body>
+  <div id="loading">
+    <div class="spinner"></div>
+    <div class="loading-text">Загрузка…</div>
+  </div>
+  <canvas id="game"></canvas>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
