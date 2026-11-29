@@ -1,0 +1,17 @@
+{
+  "name": "planet-drop-merge",
+  "version": "1.0.0",
+  "description": "Physics merge puzzle in space style for Yandex Games (procedural Canvas 2D, zero-build).",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "python -m http.server 8080 --bind 127.0.0.1",
+    "build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-yandex.ps1",
+    "build:yandex": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-yandex.ps1",
+    "lint": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/lint.ps1"
+  },
+  "engines": {
+    "node": ">=18 (optional, only for running scripts via npm)"
+  },
+  "license": "MIT"
+}
