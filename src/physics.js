@@ -16,6 +16,9 @@ export function createWorld(handlers = {}) {
     lossTimer: 0,
     danger: false,
     gameOver: false,
+    gravityScale: 1, // множитель гравитации (уровень/события)
+    windX: 0,        // горизонтальная сила "солнечного ветра"
+    wallFlash: 0,    // таймер подсветки стакана при ударе о стенку/дно
     handlers, // { onMerge(newLevel,x,y), onSupernova(x,y), onGameOver() }
   };
 
@@ -43,7 +46,8 @@ export function createWorld(handlers = {}) {
 
   // --- Интеграция --------------------------------------------------------
   function integrate(p, h) {
-    p.vy += PHYSICS.gravity * h;
+    p.vy += PHYSICS.gravity * world.gravityScale * h;
+    p.vx += world.windX * h;
     const d = Math.pow(PHYSICS.velocityDamping, h * 120);
     p.vx *= d;
     p.vy *= d;
@@ -97,9 +101,21 @@ export function createWorld(handlers = {}) {
   // --- Столкновение со стенками -----------------------------------------
   function collideWalls(p) {
     const topY = WORLD.spawnY - 40;
-    if (p.x - p.r < -halfW) { p.x = -halfW + p.r; if (p.vx < 0) p.vx = -p.vx * PHYSICS.restitution; }
-    else if (p.x + p.r > halfW) { p.x = halfW - p.r; if (p.vx > 0) p.vx = -p.vx * PHYSICS.restitution; }
-    if (p.y + p.r > WORLD.height) { p.y = WORLD.height - p.r; if (p.vy > 0) p.vy = -p.vy * PHYSICS.restitution; p.landed = true; }
+    if (p.x - p.r < -halfW) {
+      p.x = -halfW + p.r;
+      if (p.vx < 0) { p.vx = -p.vx * PHYSICS.restitution; if (Math.abs(p.vx) > 120) world.wallFlash = 0.18; }
+    } else if (p.x + p.r > halfW) {
+      p.x = halfW - p.r;
+      if (p.vx > 0) { p.vx = -p.vx * PHYSICS.restitution; if (Math.abs(p.vx) > 120) world.wallFlash = 0.18; }
+    }
+    if (p.y + p.r > WORLD.height) {
+      p.y = WORLD.height - p.r;
+      if (p.vy > 0) {
+        if (Math.abs(p.vy) > 140) world.wallFlash = Math.min(0.4, 0.12 + Math.abs(p.vy) / 1600);
+        p.vy = -p.vy * PHYSICS.restitution;
+      }
+      p.landed = true;
+    }
     if (p.y - p.r < topY) { p.y = topY + p.r; if (p.vy < 0) p.vy = -p.vy * PHYSICS.restitution; }
   }
 
@@ -180,6 +196,7 @@ export function createWorld(handlers = {}) {
     const h = dt / steps;
     for (let i = 0; i < steps; i++) substep(h);
     world.time += dt;
+    world.wallFlash = Math.max(0, world.wallFlash - dt);
     world.updateLoss(dt);
   };
 
@@ -231,6 +248,7 @@ export function createWorld(handlers = {}) {
     world.lossTimer = 0;
     world.danger = false;
     world.gameOver = false;
+    world.wallFlash = 0;
   };
 
   return world;

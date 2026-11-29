@@ -7,6 +7,7 @@
 
 const LS_BEST = 'pdm_best';
 const LS_SOUND = 'pdm_sound';
+const LS_LANG = 'pdm_lang';
 
 let ysdk = null;
 let mock = true;
@@ -32,27 +33,41 @@ function updatePause() {
 }
 
 function onVisibilityChange() {
-  lifecyclePaused = document.hidden;
+  recomputeLifecycle();
+}
+
+let hasFocus = typeof document !== 'undefined' ? document.hasFocus() : true;
+
+function recomputeLifecycle() {
+  const hidden = typeof document !== 'undefined' && document.hidden;
+  lifecyclePaused = hidden || !hasFocus;
   updatePause();
 }
+
+function onBlur() { hasFocus = false; recomputeLifecycle(); }
+function onFocus() { hasFocus = true; recomputeLifecycle(); }
 
 // --- локальное хранилище (fallback) --------------------------------------
 function loadLocal() {
   let best = 0;
   let sound = true;
+  let lang = null;
   try {
     const b = parseInt(localStorage.getItem(LS_BEST) || '0', 10);
     if (!Number.isNaN(b)) best = b;
     const s = localStorage.getItem(LS_SOUND);
     if (s !== null) sound = s === '1';
+    const l = localStorage.getItem(LS_LANG);
+    if (l) lang = l;
   } catch (e) { /* ignore */ }
-  return { best, sound };
+  return { best, sound, lang };
 }
 
 function saveLocal(data) {
   try {
     if (typeof data.best === 'number') localStorage.setItem(LS_BEST, String(Math.round(data.best)));
     if (typeof data.sound === 'boolean') localStorage.setItem(LS_SOUND, data.sound ? '1' : '0');
+    if (typeof data.lang === 'string') localStorage.setItem(LS_LANG, data.lang);
   } catch (e) { /* ignore */ }
 }
 
@@ -76,8 +91,10 @@ export async function initSDK() {
     }
   }
 
-  // visibilitychange работает всегда (таб свернули/развернули)
+  // visibilitychange, blur и focus (авто-пауза при сворачивании/потере фокуса)
   document.addEventListener('visibilitychange', onVisibilityChange);
+  window.addEventListener('blur', onBlur);
+  window.addEventListener('focus', onFocus);
 
   return mock;
 }
@@ -111,7 +128,8 @@ export async function loadData() {
       const d = (await player.getData()) || {};
       const best = Number(d.best) || 0;
       const sound = d.sound !== false;
-      return { best, sound };
+      const lang = d.lang || null;
+      return { best, sound, lang };
     } catch (e) { /* fallback ниже */ }
   }
   return loadLocal();
@@ -122,7 +140,11 @@ export async function saveData(data) {
   if (!mock && ysdk) {
     try {
       const player = await ysdk.getPlayer();
-      await player.setData({ best: Math.round(data.best || 0), sound: !!data.sound });
+      await player.setData({
+        best: Math.round(data.best || 0),
+        sound: !!data.sound,
+        lang: data.lang || undefined,
+      });
     } catch (e) { /* ignore */ }
   }
 }

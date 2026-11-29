@@ -131,8 +131,25 @@ export function playWarning() {
   tone(880, 0.12, 'square', 0.15, 0.18);
 }
 
+// Фанфара при переходе на новый уровень.
+export function playFanfare() {
+  const notes = [523, 659, 784, 1046, 1318];
+  notes.forEach((f, i) => tone(f, 0.22, 'triangle', 0.2, i * 0.09));
+  tone(1568, 0.5, 'sine', 0.16, 0.45);
+}
+
+export function playPause() {
+  tone(500, 0.12, 'sine', 0.18, 0, 360);
+}
+
+export function playEventWarn() {
+  tone(660, 0.14, 'square', 0.13, 0);
+  tone(660, 0.14, 'square', 0.13, 0.2);
+}
+
 export default {
   unlock, setMuted, isMuted,
   playDrop, playMerge, playSupernova, playGameOver,
   playClick, playShake, playReward, playWarning,
+  playFanfare, playPause, playEventWarn,
 };

@@ -10,7 +10,6 @@ const RU = {
   best: 'Рекорд',
   newBest: 'Новый рекорд!',
   gameOver: 'Игра окончена',
-  tapHint: 'Кликни / коснись, чтобы сбросить',
   next: 'Далее',
   chain: 'Цепочка эволюции',
   bonusShake: 'Встряхнуть',
@@ -25,8 +24,14 @@ const RU = {
   soundOff: 'Звук: выкл',
   pause: 'Пауза',
   paused: 'Пауза',
-  clickResume: 'Кликни, чтобы продолжить',
-  bestLabel: 'Рекорд',
+  mainMenu: 'В главное меню',
+  sound: 'Звук',
+  language: 'Язык',
+  levelLabel: 'Уровень',
+  nextLevel: 'До уровня',
+  levelUp: 'УРОВЕНЬ {n}',
+  eventIncoming: '{name} приближается!',
+  modifier: '{name}',
 };
 
 const EN = {
@@ -39,7 +44,6 @@ const EN = {
   best: 'Best',
   newBest: 'New best!',
   gameOver: 'Game Over',
-  tapHint: 'Click / tap to drop',
   next: 'Next',
   chain: 'Evolution chain',
   bonusShake: 'Shake',
@@ -54,8 +58,14 @@ const EN = {
   soundOff: 'Sound: off',
   pause: 'Pause',
   paused: 'Paused',
-  clickResume: 'Click to resume',
-  bestLabel: 'Best',
+  mainMenu: 'Main menu',
+  sound: 'Sound',
+  language: 'Language',
+  levelLabel: 'Level',
+  nextLevel: 'To level',
+  levelUp: 'LEVEL {n}',
+  eventIncoming: '{name} incoming!',
+  modifier: '{name}',
 };
 
 let lang = 'ru';
