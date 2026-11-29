@@ -1,8 +1,9 @@
-// render.js — отрисовка на Canvas 2D: адаптивный layout, планеты, эффекты, UI.
+// render.js — отрисовка на Canvas 2D: адаптивный layout, фон, планеты, эффекты, UI.
 
 import { PLANETS, WORLD, COLORS, MAX_LEVEL, radiusOf, clamp, GAME } from './config.js';
+import { LEVELS, levelName, eventName, lerpColor, nextThreshold, levelIndexForScore } from './levels.js';
 import * as particles from './particles.js';
-import { t } from './i18n.js';
+import { t, getLang } from './i18n.js';
 import { Phase } from './state.js';
 
 let canvas = null;
@@ -15,7 +16,9 @@ let view = { scale: 1, ox: 0, oy: 0 };
 let layout = null;
 let isDesktop = true;
 let buttons = [];      // {id,x,y,w,h} в экранных координатах
-let stars = [];        // фоновая "звёздная пыль" (детерминированная)
+let stars = [];        // слои звёзд (параллакс)
+let nebula = [];       // детерминированные пятна туманности
+let pointer = { x: -9999, y: -9999, down: false };
 
 const TAU = Math.PI * 2;
 
@@ -24,6 +27,7 @@ export function init(canvasEl) {
   canvas = canvasEl;
   ctx = canvas.getContext('2d');
   seedStars();
+  seedNebula();
 }
 
 export function resize(width, height) {
@@ -37,12 +41,29 @@ export function resize(width, height) {
   computeLayout();
 }
 
+export function setPointer(x, y) { pointer.x = x; pointer.y = y; }
+export function setPointerDown(d) { pointer.down = d; }
+
 function seedStars() {
   stars = [];
   let s = 987654321;
   const rnd = () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
-  for (let i = 0; i < 90; i++) {
-    stars.push({ x: rnd(), y: rnd(), r: 0.4 + rnd() * 1.4, ph: rnd() * TAU });
+  for (let i = 0; i < 140; i++) {
+    stars.push({
+      x: rnd(), y: rnd(),
+      r: 0.3 + rnd() * 1.4,
+      depth: 0.3 + rnd() * 0.7, // 0.3..1 (ближе = больше)
+      ph: rnd() * TAU,
+    });
+  }
+}
+
+function seedNebula() {
+  nebula = [];
+  let s = 1234567;
+  const rnd = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; };
+  for (let i = 0; i < 4; i++) {
+    nebula.push({ x: rnd(), y: rnd(), r: 0.22 + rnd() * 0.35, ph: rnd() * TAU, spd: 0.004 + rnd() * 0.008 });
   }
 }
 
@@ -104,12 +125,12 @@ export function render(game) {
   buttons = [];
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawBackground();
+  drawBackground(game);
 
-  // тряска экрана при встряхивании стакана
+  // тряска камеры (сила зависит от shakeStrength)
   let shx = 0, shy = 0;
   if (game.shakeFlash > 0) {
-    const k = (game.shakeFlash / 0.4) * 5;
+    const k = game.shakeStrength * Math.min(1, game.shakeFlash / 0.4);
     shx = (Math.random() * 2 - 1) * k;
     shy = (Math.random() * 2 - 1) * k;
   }
@@ -123,31 +144,100 @@ export function render(game) {
   drawUI(game);
 }
 
-function drawBackground() {
+// --- Фон -----------------------------------------------------------------
+function mixBg(a, b, t) {
+  if (t <= 0) return a;
+  if (t >= 1) return b;
+  return {
+    top: lerpColor(a.top, b.top, t),
+    bottom: lerpColor(a.bottom, b.bottom, t),
+    nebula: a.nebula.map((c, i) => lerpColor(c, (b.nebula[i] || c), t)),
+    accent: lerpColor(a.accent, b.accent, t),
+    stars: lerpColor(a.stars, b.stars, t),
+  };
+}
+
+function drawBackground(game) {
+  const from = LEVELS[game.levelFrom] || LEVELS[0];
+  const to = LEVELS[game.levelIdx] || LEVELS[0];
+  const bg = mixBg(from.bg, to.bg, game.levelFade);
+
   const g = ctx.createLinearGradient(0, 0, 0, cssH);
-  g.addColorStop(0, COLORS.bgTop);
-  g.addColorStop(1, COLORS.bgBottom);
+  g.addColorStop(0, bg.top);
+  g.addColorStop(1, bg.bottom);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, cssW, cssH);
 
-  // звёзды
+  drawNebula(bg);
+  drawStars(bg);
+  drawComets();
+}
+
+function drawNebula(bg) {
   const tNow = performance.now() / 1000;
-  ctx.save();
-  for (const st of stars) {
-    const tw = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(tNow * 2 + st.ph));
-    ctx.globalAlpha = 0.15 + 0.5 * tw;
-    ctx.fillStyle = '#cfe0ff';
+  for (let i = 0; i < nebula.length; i++) {
+    const n = nebula[i];
+    const nx = (n.x + tNow * n.spd * 0.1) % 1;
+    const ny = (n.y + Math.sin(tNow * 0.05 + n.ph) * 0.03) % 1;
+    const px = ((nx + 1) % 1) * cssW;
+    const py = ((ny + 1) % 1) * cssH;
+    const pr = n.r * Math.max(cssW, cssH);
+    const col = bg.nebula[i % bg.nebula.length];
+    const grad = ctx.createRadialGradient(px, py, 0, px, py, pr);
+    grad.addColorStop(0, col);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(st.x * cssW, st.y * cssH, st.r, 0, TAU);
+    ctx.arc(px, py, pr, 0, TAU);
     ctx.fill();
   }
-  ctx.restore();
   ctx.globalAlpha = 1;
+}
+
+function drawStars(bg) {
+  const tNow = performance.now() / 1000;
+  for (const st of stars) {
+    // параллакс: дальние звёзды почти не движутся, ближние — быстрее
+    const px = (st.x + tNow * 0.006 * st.depth) % 1;
+    const py = (st.y + tNow * 0.002 * st.depth) % 1;
+    const tw = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(tNow * 2 + st.ph));
+    ctx.globalAlpha = (0.12 + 0.55 * tw) * st.depth;
+    ctx.fillStyle = bg.stars;
+    ctx.beginPath();
+    ctx.arc(px * cssW, py * cssH, st.r * st.depth, 0, TAU);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawComets() {
+  const tNow = performance.now() / 1000;
+  ctx.save();
+  for (let i = 0; i < 3; i++) {
+    const period = 16 + i * 8;
+    const speed = 0.05 + i * 0.02;
+    const p = (tNow * speed + i * 0.35) % 1;
+    const x = -0.25 * cssW + p * 1.5 * cssW;
+    const y = (0.12 + i * 0.26) * cssH + Math.sin(p * TAU + i) * 50;
+    const len = 70 + i * 40;
+    const ang = Math.atan2(0.45, 1);
+    const grad = ctx.createLinearGradient(x, y, x - Math.cos(ang) * len, y - Math.sin(ang) * len);
+    grad.addColorStop(0, 'rgba(255,255,255,0.55)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - Math.cos(ang) * len, y - Math.sin(ang) * len);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 // --- Игровое поле (мировые координаты) -----------------------------------
 function drawPlayfield(game) {
-  drawGlass();
+  drawGlass(game);
   drawLossLine(game);
   drawAimGuide(game);
   drawPlanets(game);
@@ -164,47 +254,74 @@ function roundRect(x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawGlass() {
+// --- Стакан (энергобарьер) ----------------------------------------------
+function drawGlass(game) {
   const halfW = WORLD.width / 2;
   const w = WORLD.wall;
   const x0 = -halfW - w;
   const y0 = -w;
   const gw = WORLD.width + w * 2;
   const gh = WORLD.height + w * 2;
+  const from = LEVELS[game.levelFrom].bg;
+  const to = LEVELS[game.levelIdx].bg;
+  const accent = lerpColor(from.accent, to.accent, game.levelFade);
+  const flash = game.world.wallFlash || 0;
 
-  // внешняя рама
-  ctx.fillStyle = 'rgba(40, 55, 110, 0.35)';
-  roundRect(x0 - 6, y0 - 6, gw + 12, gh + 12, 16);
-  ctx.fill();
+  ctx.save();
+  // внешняя неоновая рама (свечение, усиливается при ударе)
+  ctx.shadowColor = accent;
+  ctx.shadowBlur = 14 + flash * 46;
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2 + flash * 2.5;
+  roundRect(x0 - 4, y0 - 4, gw + 8, gh + 8, 16);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
 
   // стекло
   const g = ctx.createLinearGradient(0, y0, 0, y0 + gh);
   g.addColorStop(0, 'rgba(120, 150, 230, 0.10)');
-  g.addColorStop(1, 'rgba(90, 120, 210, 0.22)');
+  g.addColorStop(1, 'rgba(90, 120, 210, 0.20)');
   ctx.fillStyle = g;
   roundRect(x0, y0, gw, gh, 12);
   ctx.fill();
-  ctx.strokeStyle = COLORS.glassEdge;
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(160, 190, 255, 0.45)';
+  ctx.lineWidth = 1.5;
   roundRect(x0, y0, gw, gh, 12);
   ctx.stroke();
 
-  // внутренняя граница (дно/стенки)
-  ctx.strokeStyle = 'rgba(160, 190, 255, 0.25)';
+  // внутренние грани (дно/стенки)
+  ctx.strokeStyle = 'rgba(160, 190, 255, 0.22)';
   ctx.lineWidth = 1.5;
   ctx.strokeRect(-halfW, 0, WORLD.width, WORLD.height);
+
+  // подсветка дна
+  const floor = ctx.createLinearGradient(0, WORLD.height - 44, 0, WORLD.height + w);
+  floor.addColorStop(0, 'rgba(160, 190, 255, 0)');
+  floor.addColorStop(1, 'rgba(160, 190, 255, 0.28)');
+  ctx.fillStyle = floor;
+  ctx.fillRect(-halfW, WORLD.height - 44, WORLD.width, 44 + w);
+
+  ctx.restore();
 }
 
+// --- Красная линия проигрыша --------------------------------------------
 function drawLossLine(game) {
   const halfW = WORLD.width / 2;
   const danger = game.world.danger;
   const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 1000 * 10);
 
   ctx.save();
+  if (danger) {
+    const gz = ctx.createLinearGradient(0, 0, 0, WORLD.lossLineY);
+    gz.addColorStop(0, 'rgba(255, 77, 94, 0)');
+    gz.addColorStop(1, 'rgba(255, 77, 94, ' + (0.12 + 0.1 * pulse) + ')');
+    ctx.fillStyle = gz;
+    ctx.fillRect(-halfW, 0, WORLD.width, WORLD.lossLineY);
+  }
   ctx.strokeStyle = danger ? COLORS.danger : 'rgba(255, 77, 94, 0.55)';
   ctx.lineWidth = danger ? 3 : 2;
   ctx.setLineDash([8, 6]);
-  ctx.globalAlpha = danger ? 0.7 + 0.3 * pulse : 0.7;
+  ctx.globalAlpha = danger ? 0.7 + 0.3 * pulse : 0.6;
   ctx.beginPath();
   ctx.moveTo(-halfW, WORLD.lossLineY);
   ctx.lineTo(halfW, WORLD.lossLineY);
@@ -220,17 +337,26 @@ function drawAimGuide(game) {
   const r = radiusOf(lvl);
   const x = clamp(game.aimX, -WORLD.width / 2 + r, WORLD.width / 2 - r);
   const y = WORLD.spawnY;
+  const bottomY = WORLD.lossLineY + 40;
 
   ctx.save();
-  ctx.strokeStyle = COLORS.aim;
+  const grad = ctx.createLinearGradient(0, y + r, 0, bottomY);
+  grad.addColorStop(0, 'rgba(127, 208, 255, 0.7)');
+  grad.addColorStop(1, 'rgba(127, 208, 255, 0.05)');
+  ctx.strokeStyle = grad;
   ctx.lineWidth = 2;
-  ctx.globalAlpha = 0.55;
   ctx.setLineDash([5, 8]);
   ctx.beginPath();
-  ctx.moveTo(x, y + r + 6);
-  ctx.lineTo(x, WORLD.lossLineY + 40);
+  ctx.moveTo(x, y + r + 4);
+  ctx.lineTo(x, bottomY);
   ctx.stroke();
   ctx.setLineDash([]);
+
+  ctx.strokeStyle = 'rgba(127, 208, 255, 0.9)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x, bottomY, 6, 0, TAU);
+  ctx.stroke();
   ctx.restore();
 
   drawPlanetBody(x, y, lvl, r, 9999 + lvl);
@@ -255,6 +381,12 @@ function seededRand(seed) {
   };
 }
 
+function hexToRgba(hex, a) {
+  const h = hex.replace('#', '');
+  const n = parseInt(h, 16);
+  return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+}
+
 function drawPlanets(game) {
   const time = game.world.time;
   for (const p of game.world.planets) {
@@ -273,15 +405,28 @@ function drawPlanetBody(x, y, level, r, seed = 1) {
   ctx.save();
   ctx.translate(x, y);
 
-  if (type === 'star') {
-    const glow = ctx.createRadialGradient(0, 0, r * 0.5, 0, 0, r * 2.5);
-    glow.addColorStop(0, 'rgba(255, 220, 120, 0.5)');
-    glow.addColorStop(0.5, 'rgba(255, 160, 60, 0.22)');
-    glow.addColorStop(1, 'rgba(255, 120, 30, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath(); ctx.arc(0, 0, r * 2.5, 0, TAU); ctx.fill();
+  // атмосферное свечение (rim light)
+  if (r > 3) {
+    const rim = ctx.createRadialGradient(0, 0, r * 0.68, 0, 0, r * 1.35);
+    rim.addColorStop(0, 'rgba(0,0,0,0)');
+    rim.addColorStop(0.8, 'rgba(0,0,0,0)');
+    rim.addColorStop(1, hexToRgba(def.accent, 0.32));
+    ctx.fillStyle = rim;
+    ctx.beginPath(); ctx.arc(0, 0, r * 1.35, 0, TAU); ctx.fill();
   }
 
+  // Солнце: корона + свечение
+  if (type === 'star') {
+    const glow = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 2.6);
+    glow.addColorStop(0, 'rgba(255, 224, 130, 0.6)');
+    glow.addColorStop(0.5, 'rgba(255, 160, 60, 0.25)');
+    glow.addColorStop(1, 'rgba(255, 120, 30, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(0, 0, r * 2.6, 0, TAU); ctx.fill();
+    drawCorona(r);
+  }
+
+  // задняя половина кольца Сатурна
   if (type === 'ringed') {
     ctx.save();
     ctx.rotate(-0.32);
@@ -293,13 +438,15 @@ function drawPlanetBody(x, y, level, r, seed = 1) {
     ctx.restore();
   }
 
-  const g = ctx.createRadialGradient(-r * 0.35, -r * 0.35, r * 0.08, 0, 0, r);
+  // тело
+  const g = ctx.createRadialGradient(-r * 0.35, -r * 0.35, r * 0.06, 0, 0, r);
   g.addColorStop(0, def.accent || c0);
   g.addColorStop(0.45, c0);
   g.addColorStop(1, c1);
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
 
+  // детали (внутри круга)
   ctx.save();
   ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.clip();
   if (type === 'asteroid' || type === 'moon' || type === 'rocky') drawCraters(r, rnd, type === 'asteroid');
@@ -309,6 +456,7 @@ function drawPlanetBody(x, y, level, r, seed = 1) {
   else if (type === 'ice') drawStripes(r, rnd, false);
   ctx.restore();
 
+  // передняя половина кольца
   if (type === 'ringed') {
     ctx.save();
     ctx.rotate(-0.32);
@@ -320,12 +468,35 @@ function drawPlanetBody(x, y, level, r, seed = 1) {
     ctx.restore();
   }
 
+  // обводка для читаемости
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.26)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(0, 0, Math.max(1, r - 0.5), 0, TAU); ctx.stroke();
+
+  // блик
   const hl = ctx.createRadialGradient(-r * 0.4, -r * 0.45, 0, -r * 0.4, -r * 0.45, r * 0.55);
-  hl.addColorStop(0, 'rgba(255,255,255,0.3)');
+  hl.addColorStop(0, 'rgba(255,255,255,0.32)');
   hl.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = hl;
   ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
 
+  ctx.restore();
+}
+
+function drawCorona(r) {
+  const tNow = performance.now() / 1000;
+  const spikes = 12;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 200, 100, 0.35)';
+  ctx.lineWidth = Math.max(1, r * 0.06);
+  for (let i = 0; i < spikes; i++) {
+    const a = (i / spikes) * TAU + Math.sin(tNow + i) * 0.05;
+    const len = r * (1.25 + 0.2 * Math.sin(tNow * 2 + i * 1.3));
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * r * 1.05, Math.sin(a) * r * 1.05);
+    ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -443,27 +614,46 @@ function text(str, x, y, size, color, align = 'center', bold = false) {
 }
 
 function panel(x, y, w, h) {
-  ctx.fillStyle = COLORS.panel;
+  const g = ctx.createLinearGradient(x, y, x, y + h);
+  g.addColorStop(0, 'rgba(24, 32, 72, 0.72)');
+  g.addColorStop(1, 'rgba(14, 20, 48, 0.72)');
+  ctx.fillStyle = g;
   roundRect(x, y, w, h, 12);
   ctx.fill();
-  ctx.strokeStyle = COLORS.panelBorder;
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(140, 165, 240, 0.3)';
+  ctx.lineWidth = 1.2;
   roundRect(x, y, w, h, 12);
   ctx.stroke();
+  const hg = ctx.createLinearGradient(x, y, x, y + 20);
+  hg.addColorStop(0, 'rgba(255,255,255,0.06)');
+  hg.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = hg;
+  roundRect(x + 1, y + 1, w - 2, 18, 10);
+  ctx.fill();
 }
 
 function button(id, x, y, w, h, label, sub, opts = {}) {
   buttons.push({ id, x, y, w, h });
   const primary = !!opts.primary;
   const dim = !!opts.dim;
-  ctx.globalAlpha = dim ? 0.55 : 1;
-  ctx.fillStyle = primary ? 'rgba(255, 217, 90, 0.92)' : 'rgba(45, 60, 130, 0.8)';
-  roundRect(x, y, w, h, 10);
+  const hover = !dim && pointer.x >= x && pointer.x <= x + w && pointer.y >= y && pointer.y <= y + h;
+  const active = hover && pointer.down;
+
+  ctx.save();
+  ctx.globalAlpha = dim ? 0.5 : 1;
+  const fill = primary
+    ? (hover ? 'rgba(255, 225, 120, 0.98)' : 'rgba(255, 217, 90, 0.92)')
+    : (hover ? 'rgba(60, 78, 150, 0.9)' : 'rgba(42, 56, 120, 0.82)');
+  ctx.fillStyle = fill;
+  if (active) roundRect(x + 1, y + 2, w - 2, h - 2, 10);
+  else roundRect(x, y, w, h, 10);
   ctx.fill();
-  ctx.strokeStyle = primary ? '#fff3c0' : 'rgba(150, 175, 255, 0.5)';
-  ctx.lineWidth = 1.5;
-  roundRect(x, y, w, h, 10);
+  ctx.strokeStyle = primary ? '#fff3c0' : (hover ? 'rgba(180, 200, 255, 0.7)' : 'rgba(150, 175, 255, 0.45)');
+  ctx.lineWidth = hover ? 2 : 1.4;
+  if (active) roundRect(x + 1, y + 2, w - 2, h - 2, 10);
+  else roundRect(x, y, w, h, 10);
   ctx.stroke();
+
   const fc = primary ? '#2a2408' : '#eef1ff';
   if (sub) {
     text(label, x + w / 2, y + h * 0.34, Math.max(12, Math.round(h * 0.34)), fc, 'center', true);
@@ -471,53 +661,73 @@ function button(id, x, y, w, h, label, sub, opts = {}) {
   } else {
     text(label, x + w / 2, y + h / 2, Math.max(12, Math.round(h * 0.36)), fc, 'center', true);
   }
-  ctx.globalAlpha = 1;
+  ctx.restore();
 }
 
 function drawHUD(game) {
-  // кнопка звука (всегда доступна)
-  const sb = 40;
-  const sx = cssW - sb - 10;
-  const sy = isDesktop ? 10 : layout.topBar + 10;
-  button('sound', sx, sy, sb, sb, game.soundOn ? '🔊' : '🔇', null);
-
   if (isDesktop) drawDesktopHUD(game);
   else drawMobileHUD(game);
 }
 
+// --- Индикатор уровня и прогресс ----------------------------------------
+function drawLevelInfo(game, x, y, w) {
+  const lvl = LEVELS[game.levelIdx];
+  const lang = getLang();
+  text(t('levelLabel') + ' ' + lvl.id + ' · ' + levelName(lvl, lang), x + w / 2, y, 13, COLORS.accent, 'center', true);
+  const next = nextThreshold(game.score);
+  if (next != null) {
+    const frac = clamp((game.score - lvl.threshold) / (next - lvl.threshold), 0, 1);
+    const by = y + 16;
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    roundRect(x, by, w, 8, 4);
+    ctx.fill();
+    if (frac > 0.01) {
+      ctx.fillStyle = COLORS.accent;
+      roundRect(x, by, Math.max(6, w * frac), 8, 4);
+      ctx.fill();
+    }
+    text(t('nextLevel') + ' ' + next, x + w / 2, by + 15, 10, COLORS.textDim, 'center');
+  }
+}
+
 function drawDesktopHUD(game) {
   const sp = layout.sidePanel;
-  // левая панель: заголовок + счёт + рекорд
   panel(12, 12, sp - 12, cssH - 24);
-  text(t('title'), 12 + (sp - 12) / 2, 42, 21, COLORS.text, 'center', true);
-  text(t('tagline'), 12 + (sp - 12) / 2, 66, 12, COLORS.textDim, 'center');
+  const cx = 12 + (sp - 12) / 2;
+  text(t('title'), cx, 40, 20, COLORS.text, 'center', true);
+  text(t('tagline'), cx, 62, 11, COLORS.textDim, 'center');
 
-  text(t('score'), 12 + (sp - 12) / 2, 108, 14, COLORS.textDim, 'center');
-  text(String(game.score), 12 + (sp - 12) / 2, 146, 40, COLORS.text, 'center', true);
-  text(t('best'), 12 + (sp - 12) / 2, 186, 14, COLORS.textDim, 'center');
-  text(String(game.best), 12 + (sp - 12) / 2, 214, 24, COLORS.accent, 'center', true);
+  text(t('score'), cx, 102, 13, COLORS.textDim, 'center');
+  text(String(game.score), cx, 136, 38, COLORS.text, 'center', true);
+  text(t('best'), cx, 176, 12, COLORS.textDim, 'center');
+  text(String(game.best), cx, 200, 22, COLORS.accent, 'center', true);
 
-  // правая панель: следующая планета + цепочка + бонусы
+  drawLevelInfo(game, 22, 234, sp - 34);
+
+  const bw = (sp - 36) / 2;
+  const by = cssH - 24 - 12 - 46;
+  if (game.phase === Phase.PLAYING) {
+    button('pause', 18, by, bw, 46, game.paused ? '▶' : '⏸', t('pause'));
+  } else {
+    button('pause', 18, by, bw, 46, '⏸', t('pause'), { dim: true });
+  }
+  button('sound', 18 + bw + 8, by, bw, 46, game.soundOn ? '🔊' : '🔇', t('sound'));
+
   const px = cssW - sp;
   const pw = sp - 12;
   panel(px, 12, pw, cssH - 24);
-  const cx = px + pw / 2;
-
-  text(t('next'), cx, 40, 14, COLORS.textDim, 'center');
+  const rcx = px + pw / 2;
+  text(t('next'), rcx, 40, 13, COLORS.textDim, 'center');
   const nxt = game.queue[1] ?? 0;
-  drawPlanetBody(cx, 82, nxt, 22, 3000 + nxt);
+  drawPlanetBody(rcx, 82, nxt, 22, 3000 + nxt);
+  text(t('chain'), rcx, 132, 13, COLORS.textDim, 'center');
+  drawChain(rcx, 152, game);
 
-  text(t('chain'), cx, 132, 14, COLORS.textDim, 'center');
-  drawChain(cx, 152, game);
-
-  // бонусные кнопки снизу
-  const bw = pw - 36;
-  const bx = px + 18;
+  const bbx = px + 18;
+  const bbw = pw - 36;
   const shakeFree = game.freeShakeUsed < GAME.shakeFreeUses;
-  button('shake', bx, cssH - 24 - 12 - 44 - 8 - 44, bw, 44,
-    t('bonusShake'), shakeFree ? t('free') : t('ad'), { dim: game.phase !== Phase.PLAYING });
-  button('removeSmall', bx, cssH - 24 - 12 - 44, bw, 44,
-    t('bonusRemoveSmall'), t('ad'), { dim: game.phase !== Phase.PLAYING });
+  button('shake', bbx, cssH - 24 - 12 - 44 - 8 - 44, bbw, 44, t('bonusShake'), shakeFree ? t('free') : t('ad'), { dim: game.phase !== Phase.PLAYING });
+  button('removeSmall', bbx, cssH - 24 - 12 - 44, bbw, 44, t('bonusRemoveSmall'), t('ad'), { dim: game.phase !== Phase.PLAYING });
 }
 
 function drawChain(cx, topY, game) {
@@ -545,27 +755,28 @@ function drawChain(cx, topY, game) {
 function drawMobileHUD(game) {
   const tb = layout.topBar;
   const bb = layout.bottomBar;
-  // верхняя панель
   panel(8, 8, cssW - 16, tb - 12);
   const cy = 8 + (tb - 12) / 2;
-  text(t('score'), 24, cy - 12, 11, COLORS.textDim, 'left');
-  text(String(game.score), 24, cy + 8, 24, COLORS.text, 'left', true);
-  text(t('best') + ' ' + game.best, cssW - 24, cy - 2, 13, COLORS.accent, 'right', true);
+  text(t('score'), 22, cy - 10, 10, COLORS.textDim, 'left');
+  text(String(game.score), 22, cy + 9, 22, COLORS.text, 'left', true);
+  text(t('best') + ' ' + game.best, cssW - 96, cy, 11, COLORS.accent, 'right', true);
   const nxt = game.queue[1] ?? 0;
-  drawPlanetBody(cssW / 2 + 40, cy, nxt, 14, 3000 + nxt);
-  text(t('next'), cssW / 2 - 26, cy, 11, COLORS.textDim, 'right');
+  drawPlanetBody(cssW / 2 + 20, cy, nxt, 13, 3000 + nxt);
 
-  // нижняя панель с бонусами
+  if (game.phase === Phase.PLAYING) button('pause', cssW - 88, 16, 36, 36, game.paused ? '▶' : '⏸');
+  else button('pause', cssW - 88, 16, 36, 36, '⏸', null, { dim: true });
+  button('sound', cssW - 46, 16, 36, 36, game.soundOn ? '🔊' : '🔇');
+
+  drawLevelInfo(game, 12, tb + 12, cssW - 24);
+
   const by = cssH - bb + 8;
   const bh = bb - 20;
   const gap = 10;
   const bw = (cssW - 16 - 16 - gap) / 2;
   panel(8, by, cssW - 16, bh);
   const shakeFree = game.freeShakeUsed < GAME.shakeFreeUses;
-  button('shake', 20, by + (bh - 48) / 2, bw, 48,
-    t('bonusShake'), shakeFree ? t('free') : t('ad'), { dim: game.phase !== Phase.PLAYING });
-  button('removeSmall', 20 + bw + gap, by + (bh - 48) / 2, bw, 48,
-    t('bonusRemoveSmall'), t('ad'), { dim: game.phase !== Phase.PLAYING });
+  button('shake', 20, by + (bh - 48) / 2, bw, 48, t('bonusShake'), shakeFree ? t('free') : t('ad'), { dim: game.phase !== Phase.PLAYING });
+  button('removeSmall', 20 + bw + gap, by + (bh - 48) / 2, bw, 48, t('bonusRemoveSmall'), t('ad'), { dim: game.phase !== Phase.PLAYING });
 }
 
 // --- Оверлеи -------------------------------------------------------------
@@ -575,6 +786,8 @@ function drawUI(game) {
   else if (game.phase === Phase.GAME_OVER) drawGameOver(game);
   else if (game.paused) drawPauseOverlay(game);
   drawDanger(game);
+  drawLevelBanner(game);
+  drawEventIndicator(game);
 }
 
 function overlay(alpha) {
@@ -611,9 +824,32 @@ function drawGameOver(game) {
   button('restart', cx - 110, cy + 54, 220, 56, t('restart'), null, { primary: true, dim: !ready });
 }
 
-function drawPauseOverlay() {
-  overlay(0.6);
-  text(t('paused'), cssW / 2, cssH / 2, 42, COLORS.text, 'center', true);
+function drawPauseOverlay(game) {
+  overlay(0.62);
+  const cx = cssW / 2;
+  const cy = cssH / 2;
+  const w = Math.min(360, cssW - 40);
+  const h = Math.min(400, cssH - 60);
+  const x = cx - w / 2;
+  const y = cy - h / 2;
+  panel(x, y, w, h);
+
+  text(t('paused'), cx, y + 44, 30, COLORS.text, 'center', true);
+
+  const lvl = LEVELS[game.levelIdx];
+  text(t('score') + ': ' + game.score, cx, y + 96, 18, COLORS.text, 'center', true);
+  text(t('levelLabel') + ' ' + lvl.id + ' · ' + levelName(lvl, getLang()), cx, y + 124, 14, COLORS.accent, 'center', true);
+  text(t('best') + ': ' + game.best, cx, y + 150, 15, COLORS.textDim, 'center', true);
+
+  const bw = w - 48;
+  const bx = x + 24;
+  button('resume', bx, y + 176, bw, 44, t('resume'), null, { primary: true });
+  button('pauseRestart', bx, y + 228, bw, 44, t('restart'));
+  button('pauseMenu', bx, y + 280, bw, 44, t('mainMenu'));
+
+  const hw = (bw - 10) / 2;
+  button('sound', bx, y + 336, hw, 40, game.soundOn ? '🔊' : '🔇', t('sound'));
+  button('pauseLang', bx + hw + 10, y + 336, hw, 40, game.lang === 'ru' ? 'EN' : 'RU', t('language'));
 }
 
 function drawDanger(game) {
@@ -632,6 +868,49 @@ function drawDanger(game) {
     ctx.fill();
   }
 }
+
+function drawLevelBanner(game) {
+  if (game.bannerTimer <= 0) return;
+  const lvl = LEVELS[game.levelIdx];
+  const total = 2.6;
+  const elapsed = total - game.bannerTimer;
+  let alpha = 1;
+  if (elapsed < 0.25) alpha = elapsed / 0.25;
+  else if (game.bannerTimer < 0.5) alpha = game.bannerTimer / 0.5;
+  const cx = cssW / 2;
+  const y = cssH / 2 - 80;
+  ctx.globalAlpha = Math.max(0, alpha);
+  text(t('levelUp', { n: lvl.id }), cx, y, 40, COLORS.accent, 'center', true);
+  text(levelName(lvl, getLang()), cx, y + 34, 22, COLORS.text, 'center', true);
+  ctx.globalAlpha = 1;
+}
+
+function drawEventIndicator(game) {
+  if (game.eventWarnTimer > 0 && game.eventType) {
+    const name = eventName(game.eventType, getLang());
+    drawPill(t('eventIncoming', { name }), COLORS.danger);
+  } else if (game.eventType) {
+    const name = eventName(game.eventType, getLang());
+    drawPill(t('modifier', { name }), COLORS.accent);
+  }
+}
+
+function drawPill(label, color) {
+  const w = Math.min(cssW * 0.6, 320);
+  const x = cssW / 2 - w / 2;
+  const y = isDesktop ? 8 : layout.topBar + 50;
+  ctx.fillStyle = 'rgba(10, 14, 32, 0.72)';
+  roundRect(x, y, w, 30, 15);
+  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  roundRect(x, y, w, 30, 15);
+  ctx.stroke();
+  text(label, cssW / 2, y + 15, 14, color, 'center', true);
+}
+
+
+
 
 
 

@@ -5,7 +5,7 @@ import * as input from './input.js';
 import { createGame, Phase } from './state.js';
 import * as sdk from './sdk.js';
 import * as audio from './audio.js';
-import { setLang } from './i18n.js';
+import { setLang, getLang } from './i18n.js';
 
 const canvas = document.getElementById('game');
 
@@ -57,6 +57,21 @@ async function handleButton(id) {
       audio.unlock();
       game.toggleSound();
       break;
+    case 'pause':
+      game.togglePause();
+      break;
+    case 'resume':
+      game.resume();
+      break;
+    case 'pauseRestart':
+      game.startGame();
+      break;
+    case 'pauseMenu':
+      game.goToMenu();
+      break;
+    case 'pauseLang':
+      game.setLanguage(game.lang === 'ru' ? 'en' : 'ru');
+      break;
     default:
       break;
   }
@@ -65,25 +80,30 @@ async function handleButton(id) {
 input.attachInput(canvas, {
   pointerDown() {
     audio.unlock();
+    render.setPointerDown(true);
   },
   aim(sx, sy) {
+    render.setPointer(sx, sy);
     const w = render.screenToWorld(sx, sy);
     game.aimX = w.x;
   },
   drop(sx, sy) {
+    render.setPointerDown(false);
     handleTap(sx, sy);
   },
 });
 
-// --- Пауза / резюме ------------------------------------------------------
-sdk.onPause(() => {
-  game.paused = true;
-  sdk.gameplayStop();
+// --- Клавиатура: Esc / P — пауза ----------------------------------------
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' || e.key === 'P' || e.key === 'p' || e.key === 'з' || e.key === 'З') {
+    e.preventDefault();
+    game.togglePause();
+  }
 });
-sdk.onResume(() => {
-  game.paused = false;
-  if (game.phase === Phase.PLAYING) sdk.gameplayStart();
-});
+
+// --- Пауза / резюме (авто) ----------------------------------------------
+sdk.onPause(() => { game.autoPause = true; });
+sdk.onResume(() => { game.autoPause = false; });
 
 // --- Игровой цикл --------------------------------------------------------
 let lastTime = performance.now();
@@ -102,6 +122,8 @@ async function boot() {
   setLang(sdk.detectLang());
 
   const data = await sdk.loadData();
+  if (data.lang) setLang(data.lang);
+  game.lang = getLang();
   game.best = Number(data.best) || 0;
   game.setSound(data.sound !== false);
 
@@ -113,3 +135,7 @@ async function boot() {
 }
 
 boot();
+
+// Dev-хук для E2E-тестов: доступ к состоянию игры и рендеру из консоли.
+window.__PDM__ = { game, render };
+
