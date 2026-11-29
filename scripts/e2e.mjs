@@ -106,9 +106,42 @@ async function main() {
   await page.waitForTimeout(900);
   await page.screenshot({ path: join(ARTIFACTS, '05-level5.png') });
 
+  console.log('\n[8b] Цепочка 16 ступеней');
+  await page.evaluate(() => {
+    const g = window.__PDM__.game;
+    g.startGame();
+    g.pause();
+    g.world.reset();
+    for (let lvl = 0; lvl <= 15; lvl++) {
+      const p = g.world.spawn(lvl, (lvl - 7.5) * 18);
+      p.y = 160 + (lvl % 8) * 52;
+      p.vy = 0;
+      p.born = -999;
+    }
+  });
+  await page.waitForTimeout(300);
+  assert(await page.evaluate(() => window.__PDM__.game.world.planets.length === 16), 'все 16 ступеней отрисованы');
+  await page.screenshot({ path: join(ARTIFACTS, '06-all-tiers.png') });
+  const merged = await page.evaluate(() => {
+    const g = window.__PDM__.game;
+    g.resume();
+    g.world.reset();
+    g.world.spawn(14, -20);
+    g.world.spawn(14, -18);
+    for (let i = 0; i < 240; i++) g.update(1 / 60);
+    const had15 = g.world.planets.some((p) => p.level === 15);
+    g.world.spawn(15, -20);
+    g.world.spawn(15, -18);
+    for (let i = 0; i < 240; i++) g.update(1 / 60);
+    return { had15, score: g.score };
+  });
+  assert(merged.had15, 'пульсары сливаются в чёрную дыру (level 15)');
+  assert(merged.score > 200000, 'Big Bang даёт огромный бонус (score=' + merged.score + ')');
+
   console.log('\n[9] Стресс-тест физики (макс. гравитация + аномалия)');
   const stable = await page.evaluate(() => {
     const g = window.__PDM__.game;
+    g.startGame();
     g.applyLevel(8);
     g.eventType = 'gravityAnomaly';
     g.applyLevelModifiers();
@@ -118,10 +151,27 @@ async function main() {
   });
   assert(stable, 'планеты не вылетают за стакан при стрессе');
 
-  console.log('\n[10] Мобильный экран');
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: join(ARTIFACTS, '06-mobile.png') });
+  console.log('\n[10] Адаптивность (несколько разрешений)');
+  const viewports = [
+    { w: 390, h: 844, name: 'mobile-390x844' },
+    { w: 360, h: 640, name: 'mobile-360x640' },
+    { w: 844, h: 390, name: 'mobile-landscape-844x390' },
+    { w: 1920, h: 1080, name: 'desktop-1920x1080' },
+  ];
+  for (const vp of viewports) {
+    await page.setViewportSize({ width: vp.w, height: vp.h });
+    await page.waitForTimeout(400);
+    const c = await page.evaluate(() => {
+      const cv = document.getElementById('game');
+      const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      const s = new Set();
+      for (let i = 0; i < d.length; i += 800) s.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+      return s.size;
+    });
+    assert(c > 10, vp.name + ' рендерится (цветов=' + c + ')');
+    await page.screenshot({ path: join(ARTIFACTS, vp.name + '.png') });
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   console.log('\n[11] Game Over и рестарт');
   await page.setViewportSize({ width: 1280, height: 720 });

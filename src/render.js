@@ -133,6 +133,10 @@ export function render(game) {
 
   // промо-режим: только фон + планеты (генерация артов без UI)
   if (promo.on) {
+    if (promo.scene) {
+      for (const s of promo.scene) drawPlanetBody(s.x, s.y, s.level, s.r, 7000 + s.level);
+      return;
+    }
     ctx.save();
     ctx.translate(view.ox, view.oy);
     ctx.scale(view.scale, view.scale);
