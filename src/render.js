@@ -1,7 +1,9 @@
 // render.js — отрисовка на Canvas 2D: адаптивный layout, фон, планеты, эффекты, UI.
 
 import { PLANETS, WORLD, COLORS, MAX_LEVEL, radiusOf, clamp, GAME } from './config.js';
-import { LEVELS, levelName, eventName, lerpColor, nextThreshold, levelIndexForScore } from './levels.js';
+import { LEVELS, levelName, lerpColor, nextThreshold } from './config/levels.js';
+import { eventName, DIFFICULTY_MODES } from './config/difficulty.js';
+import { FEVER, SPECIAL } from './config/features.js';
 import * as particles from './particles.js';
 import { t, getLang } from './i18n.js';
 import { Phase } from './state.js';
@@ -171,6 +173,7 @@ function drawBackground(game) {
   drawNebula(bg);
   drawStars(bg);
   drawComets();
+  drawTheme(to.theme, bg.accent);
 }
 
 function drawNebula(bg) {
@@ -333,8 +336,9 @@ function drawLossLine(game) {
 // --- Прицел и текущая планета -------------------------------------------
 function drawAimGuide(game) {
   if (game.phase !== Phase.PLAYING) return;
-  const lvl = game.queue[0];
-  const r = radiusOf(lvl);
+  const item = game.queue[0] || { kind: 'planet', level: 0 };
+  const isSpecial = item.kind === 'special';
+  const r = isSpecial ? (item.special === 'blackhole' ? SPECIAL.blackHoleRadius : 14) : radiusOf(item.level);
   const x = clamp(game.aimX, -WORLD.width / 2 + r, WORLD.width / 2 - r);
   const y = WORLD.spawnY;
   const bottomY = WORLD.lossLineY + 40;
@@ -359,7 +363,8 @@ function drawAimGuide(game) {
   ctx.stroke();
   ctx.restore();
 
-  drawPlanetBody(x, y, lvl, r, 9999 + lvl);
+  if (isSpecial) drawSpecialBody(x, y, item.special, r);
+  else drawPlanetBody(x, y, item.level, r, 9999 + item.level);
 }
 
 // --- Планеты -------------------------------------------------------------
@@ -391,7 +396,8 @@ function drawPlanets(game) {
   const time = game.world.time;
   for (const p of game.world.planets) {
     const s = spawnScale(time - p.born);
-    drawPlanetBody(p.x, p.y, p.level, p.r * s, p.id);
+    if (p.special) drawSpecialBody(p.x, p.y, p.special, p.r * s);
+    else drawPlanetBody(p.x, p.y, p.level, p.r * s, p.id);
   }
 }
 
@@ -700,7 +706,7 @@ function drawDesktopHUD(game) {
   text(t('score'), cx, 102, 13, COLORS.textDim, 'center');
   text(String(game.score), cx, 136, 38, COLORS.text, 'center', true);
   text(t('best'), cx, 176, 12, COLORS.textDim, 'center');
-  text(String(game.best), cx, 200, 22, COLORS.accent, 'center', true);
+  text(String(game.getBest()), cx, 200, 22, COLORS.accent, 'center', true);
 
   drawLevelInfo(game, 22, 234, sp - 34);
 
@@ -718,8 +724,9 @@ function drawDesktopHUD(game) {
   panel(px, 12, pw, cssH - 24);
   const rcx = px + pw / 2;
   text(t('next'), rcx, 40, 13, COLORS.textDim, 'center');
-  const nxt = game.queue[1] ?? 0;
-  drawPlanetBody(rcx, 82, nxt, 22, 3000 + nxt);
+  const nxt = game.queue[1] || { kind: 'planet', level: 0 };
+  if (nxt.kind === 'special') drawSpecialBody(rcx, 82, nxt.special, 22);
+  else drawPlanetBody(rcx, 82, nxt.level, 22, 3000 + nxt.level);
   text(t('chain'), rcx, 132, 13, COLORS.textDim, 'center');
   drawChain(rcx, 152, game);
 
@@ -759,9 +766,10 @@ function drawMobileHUD(game) {
   const cy = 8 + (tb - 12) / 2;
   text(t('score'), 22, cy - 10, 10, COLORS.textDim, 'left');
   text(String(game.score), 22, cy + 9, 22, COLORS.text, 'left', true);
-  text(t('best') + ' ' + game.best, cssW - 96, cy, 11, COLORS.accent, 'right', true);
-  const nxt = game.queue[1] ?? 0;
-  drawPlanetBody(cssW / 2 + 20, cy, nxt, 13, 3000 + nxt);
+  text(t('best') + ' ' + game.getBest(), cssW - 96, cy, 11, COLORS.accent, 'right', true);
+  const nxt = game.queue[1] || { kind: 'planet', level: 0 };
+  if (nxt.kind === 'special') drawSpecialBody(cssW / 2 + 20, cy, nxt.special, 13);
+  else drawPlanetBody(cssW / 2 + 20, cy, nxt.level, 13, 3000 + nxt.level);
 
   if (game.phase === Phase.PLAYING) button('pause', cssW - 88, 16, 36, 36, game.paused ? '▶' : '⏸');
   else button('pause', cssW - 88, 16, 36, 36, '⏸', null, { dim: true });
@@ -781,13 +789,17 @@ function drawMobileHUD(game) {
 
 // --- Оверлеи -------------------------------------------------------------
 function drawUI(game) {
+  drawFeverGlow(game);
   drawHUD(game);
+  drawFever(game);
+  drawQuests(game);
   if (game.phase === Phase.MENU) drawMenu(game);
   else if (game.phase === Phase.GAME_OVER) drawGameOver(game);
   else if (game.paused) drawPauseOverlay(game);
   drawDanger(game);
   drawLevelBanner(game);
   drawEventIndicator(game);
+  drawToasts(game);
 }
 
 function overlay(alpha) {
@@ -802,8 +814,10 @@ function drawMenu(game) {
   drawPlanetBody(cx, cy - 130, MAX_LEVEL, 58, 777);
   text(t('title'), cx, cy + 8, 40, COLORS.text, 'center', true);
   text(t('tagline'), cx, cy + 48, 16, COLORS.textDim, 'center');
-  if (game.best > 0) text(t('best') + ': ' + game.best, cx, cy + 82, 18, COLORS.accent, 'center', true);
+  if (game.getBest() > 0) text(t('best') + ': ' + game.getBest(), cx, cy + 82, 18, COLORS.accent, 'center', true);
   button('play', cx - 110, cy + 116, 220, 56, t('play'), null, { primary: true });
+  const mode = game.getMode();
+  button('mode', cx - 110, cy + 182, 220, 46, t('difficulty') + ': ' + (game.lang === 'en' ? mode.nameEn : mode.nameRu), null);
 }
 
 function drawGameOver(game) {
@@ -813,7 +827,7 @@ function drawGameOver(game) {
   text(t('gameOver'), cx, cy - 140, 36, COLORS.danger, 'center', true);
   text(t('score'), cx, cy - 100, 14, COLORS.textDim, 'center');
   text(String(game.score), cx, cy - 60, 54, COLORS.text, 'center', true);
-  text(t('best') + ': ' + game.best, cx, cy - 16, 20, COLORS.accent, 'center', true);
+  text(t('best') + ': ' + game.getBest(), cx, cy - 16, 20, COLORS.accent, 'center', true);
   if (game.newBest) {
     const p = 0.5 + 0.5 * Math.sin(performance.now() / 1000 * 8);
     ctx.globalAlpha = 0.7 + 0.3 * p;
@@ -839,7 +853,7 @@ function drawPauseOverlay(game) {
   const lvl = LEVELS[game.levelIdx];
   text(t('score') + ': ' + game.score, cx, y + 96, 18, COLORS.text, 'center', true);
   text(t('levelLabel') + ' ' + lvl.id + ' · ' + levelName(lvl, getLang()), cx, y + 124, 14, COLORS.accent, 'center', true);
-  text(t('best') + ': ' + game.best, cx, y + 150, 15, COLORS.textDim, 'center', true);
+  text(t('best') + ': ' + game.getBest(), cx, y + 150, 15, COLORS.textDim, 'center', true);
 
   const bw = w - 48;
   const bx = x + 24;
@@ -907,6 +921,221 @@ function drawPill(label, color) {
   roundRect(x, y, w, 30, 15);
   ctx.stroke();
   text(label, cssW / 2, y + 15, 14, color, 'center', true);
+}
+
+// --- Тема фона ----------------------------------------------------------
+function drawTheme(theme, accent) {
+  const tNow = performance.now() / 1000;
+  ctx.save();
+  if (theme === 'pulsar') {
+    const px = cssW * 0.82, py = cssH * 0.2;
+    const beam = 0.5 + 0.5 * Math.sin(tNow * 4);
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(tNow * 0.8);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 90);
+    g.addColorStop(0, 'rgba(224, 106, 255, ' + (0.5 + 0.3 * beam) + ')');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, 90, 0, TAU); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-70, 0); ctx.lineTo(70, 0); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, -70); ctx.lineTo(0, 70); ctx.stroke();
+    ctx.restore();
+  } else if (theme === 'ring') {
+    ctx.translate(cssW * 0.2, cssH * 0.75);
+    ctx.rotate(-0.3);
+    ctx.strokeStyle = 'rgba(255, 217, 106, 0.3)';
+    ctx.lineWidth = 18;
+    ctx.beginPath(); ctx.ellipse(0, 0, 260, 90, 0, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 217, 106, 0.16)';
+    ctx.lineWidth = 30;
+    ctx.beginPath(); ctx.ellipse(0, 0, 300, 110, 0, 0, TAU); ctx.stroke();
+  } else if (theme === 'binary') {
+    const a = 0.5 + 0.5 * Math.sin(tNow);
+    ctx.fillStyle = 'rgba(255, 154, 90, ' + (0.5 + 0.2 * a) + ')';
+    ctx.beginPath(); ctx.arc(cssW * 0.25, cssH * 0.3, 46, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(255, 210, 130, ' + (0.5 + 0.2 * (1 - a)) + ')';
+    ctx.beginPath(); ctx.arc(cssW * 0.28, cssH * 0.3, 34, 0, TAU); ctx.fill();
+  } else if (theme === 'blackhole') {
+    const px = cssW * 0.8, py = cssH * 0.25;
+    const g = ctx.createRadialGradient(px, py, 0, px, py, 110);
+    g.addColorStop(0, '#000');
+    g.addColorStop(0.4, 'rgba(255, 90, 106, 0.35)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(px, py, 110, 0, TAU); ctx.fill();
+  } else if (theme === 'quantum') {
+    for (let i = 0; i < 18; i++) {
+      const px = ((i * 0.37 + tNow * 0.02) % 1) * cssW;
+      const py = ((i * 0.61 + tNow * 0.03) % 1) * cssH;
+      ctx.fillStyle = 'rgba(74, 255, 208, 0.5)';
+      ctx.beginPath(); ctx.arc(px, py, 1.5 + (i % 3), 0, TAU); ctx.fill();
+    }
+  } else if (theme === 'ice') {
+    for (let i = 0; i < 14; i++) {
+      const px = ((i * 0.29 + tNow * 0.008) % 1) * cssW;
+      const py = ((i * 0.53 + tNow * 0.012) % 1) * cssH;
+      ctx.strokeStyle = 'rgba(200, 242, 255, 0.5)';
+      ctx.lineWidth = 1;
+      const s = 3 + (i % 4);
+      ctx.beginPath();
+      ctx.moveTo(px, py - s); ctx.lineTo(px, py + s);
+      ctx.moveTo(px - s, py); ctx.lineTo(px + s, py);
+      ctx.moveTo(px - s * 0.7, py - s * 0.7); ctx.lineTo(px + s * 0.7, py + s * 0.7);
+      ctx.moveTo(px + s * 0.7, py - s * 0.7); ctx.lineTo(px - s * 0.7, py + s * 0.7);
+      ctx.stroke();
+    }
+  } else if (theme === 'asteroids') {
+    for (let i = 0; i < 12; i++) {
+      const px = ((i * 0.43 + tNow * 0.015) % 1) * cssW;
+      const py = ((i * 0.71 + tNow * 0.01) % 1) * cssH;
+      ctx.fillStyle = 'rgba(176, 122, 217, 0.35)';
+      ctx.beginPath(); ctx.arc(px, py, 3 + (i % 5), 0, TAU); ctx.fill();
+    }
+  } else if (theme === 'void') {
+    for (let i = 0; i < 6; i++) {
+      const py = ((i * 0.19 + tNow * 0.01) % 1) * cssH;
+      const a = 0.08 + 0.05 * Math.sin(tNow + i);
+      const g = ctx.createLinearGradient(0, py, cssW, py + 60);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(0.5, 'rgba(154, 106, 255, ' + a + ')');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, py, cssW, 60);
+    }
+  } else {
+    const g = ctx.createLinearGradient(0, 0, cssW, 0);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0.3, 'rgba(74, 144, 217, ' + (0.06 + 0.03 * Math.sin(tNow)) + ')');
+    g.addColorStop(0.7, 'rgba(0,0,0,0)');
+    g.addColorStop(1, 'rgba(74, 144, 217, 0.04)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, cssW, 60);
+  }
+  ctx.restore();
+}
+
+// --- Спец-объекты --------------------------------------------------------
+function drawSpecialBody(x, y, type, r) {
+  const tNow = performance.now() / 1000;
+  ctx.save();
+  ctx.translate(x, y);
+  if (type === 'joker') {
+    const tail = ctx.createLinearGradient(0, 0, -r * 3, r * 2);
+    tail.addColorStop(0, 'rgba(183, 255, 208, 0.8)');
+    tail.addColorStop(1, 'rgba(183, 255, 208, 0)');
+    ctx.strokeStyle = tail;
+    ctx.lineWidth = r * 0.7;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-r * 3, r * 2);
+    ctx.stroke();
+    const g = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
+    g.addColorStop(0, '#eafff2');
+    g.addColorStop(0.5, '#7fffc0');
+    g.addColorStop(1, '#2e9e63');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
+    const p = 0.5 + 0.5 * Math.sin(tNow * 6);
+    ctx.strokeStyle = 'rgba(255,255,255,' + (0.4 + 0.3 * p) + ')';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(0, 0, r + 2, 0, TAU); ctx.stroke();
+  } else if (type === 'blackhole') {
+    const glow = ctx.createRadialGradient(0, 0, r * 0.5, 0, 0, r * 2.2);
+    glow.addColorStop(0, 'rgba(154, 106, 255, 0.5)');
+    glow.addColorStop(0.6, 'rgba(90, 40, 160, 0.2)');
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(0, 0, r * 2.2, 0, TAU); ctx.fill();
+    const disc = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 1.6);
+    disc.addColorStop(0, '#05030a');
+    disc.addColorStop(0.55, '#120a22');
+    disc.addColorStop(0.75, 'rgba(154, 106, 255, 0.7)');
+    disc.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = disc;
+    ctx.beginPath(); ctx.arc(0, 0, r * 1.6, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#000';
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.7, 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+}
+
+// --- Fever-свечение и шкала ---------------------------------------------
+function drawFeverGlow(game) {
+  if (!game.feverActive) return;
+  const p = 0.5 + 0.5 * Math.sin(performance.now() / 1000 * 10);
+  const grad = ctx.createRadialGradient(cssW / 2, cssH / 2, Math.min(cssW, cssH) * 0.3, cssW / 2, cssH / 2, Math.max(cssW, cssH) * 0.7);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(1, 'rgba(255, 200, 60, ' + (0.10 + 0.06 * p) + ')');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, cssW, cssH);
+}
+
+function drawFever(game) {
+  if (game.phase !== Phase.PLAYING && game.phase !== Phase.GAME_OVER) return;
+  const x = isDesktop ? 22 : 12;
+  const y = isDesktop ? 296 : layout.topBar + 46;
+  const w = isDesktop ? layout.sidePanel - 34 : cssW - 24;
+  const frac = clamp(game.feverMeter / FEVER.meterMax, 0, 1);
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  roundRect(x, y, w, 8, 4);
+  ctx.fill();
+  if (game.feverActive) {
+    const p = 0.5 + 0.5 * Math.sin(performance.now() / 1000 * 8);
+    ctx.fillStyle = 'rgba(255, 223, 102, ' + (0.6 + 0.4 * p) + ')';
+    roundRect(x, y, Math.max(6, w * clamp(game.feverTimeLeft / FEVER.duration, 0, 1)), 8, 4);
+    ctx.fill();
+    text(t('fever'), x + w / 2, y - 12, 17, '#ffdf66', 'center', true);
+  } else if (frac > 0.01) {
+    ctx.fillStyle = 'rgba(255, 223, 102, 0.8)';
+    roundRect(x, y, Math.max(6, w * frac), 8, 4);
+    ctx.fill();
+  }
+}
+
+function drawQuests(game) {
+  if (game.phase !== Phase.PLAYING || !game.quests.length) return;
+  if (isDesktop) {
+    const x = 18;
+    const w = layout.sidePanel - 24;
+    let y = 330;
+    text(t('quests'), x + w / 2, y, 12, COLORS.textDim, 'center', true);
+    y += 18;
+    for (const q of game.quests) {
+      const name = game.lang === 'en' ? q.def.en : q.def.ru;
+      const col = q.done ? '#7fd17f' : COLORS.text;
+      text((q.done ? '✓ ' : '○ ') + name, x + 10, y, 11, col, 'left');
+      if (!q.done) text(q.progress + '/' + q.def.target, x + w - 10, y, 11, COLORS.textDim, 'right');
+      y += 17;
+    }
+  } else {
+    const done = game.quests.filter((q) => q.done).length;
+    text(t('quests') + ': ' + done + '/' + game.quests.length, cssW / 2, layout.topBar + 66, 11, COLORS.textDim, 'center');
+  }
+}
+
+function drawToasts(game) {
+  const y0 = isDesktop ? 44 : layout.topBar + 86;
+  let i = 0;
+  for (const toast of game.toasts) {
+    const a = Math.min(1, toast.time / 0.5);
+    ctx.globalAlpha = Math.max(0, a);
+    const w = Math.min(cssW * 0.7, 360);
+    const x = cssW / 2 - w / 2;
+    const y = y0 + i * 34;
+    ctx.fillStyle = 'rgba(10, 14, 32, 0.82)';
+    roundRect(x, y, w, 28, 14);
+    ctx.fill();
+    ctx.strokeStyle = toast.color;
+    ctx.lineWidth = 1.5;
+    roundRect(x, y, w, 28, 14);
+    ctx.stroke();
+    text(toast.text, cssW / 2, y + 14, 14, toast.color, 'center', true);
+    i++;
+  }
+  ctx.globalAlpha = 1;
 }
 
 

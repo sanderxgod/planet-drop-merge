@@ -72,6 +72,10 @@ async function handleButton(id) {
     case 'pauseLang':
       game.setLanguage(game.lang === 'ru' ? 'en' : 'ru');
       break;
+    case 'mode':
+      audio.unlock();
+      game.toggleMode();
+      break;
     default:
       break;
   }
@@ -125,6 +129,8 @@ async function boot() {
   if (data.lang) setLang(data.lang);
   game.lang = getLang();
   game.best = Number(data.best) || 0;
+  game.bestHardcore = Number(data.bestHardcore) || 0;
+  if (data.mode) game.modeId = data.mode;
   game.setSound(data.sound !== false);
 
   game.phase = Phase.MENU;

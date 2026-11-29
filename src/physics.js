@@ -2,6 +2,7 @@
 // итеративным position-based солвером, слиянием планет и линией проигрыша.
 
 import { WORLD, PHYSICS, MAX_LEVEL, radiusOf, clamp, GAME } from './config.js';
+import { SPECIAL } from './config/features.js';
 
 const MERGE_EPS = 0.6;      // допуск "касания" для слияния (мировые единицы)
 const MAX_CASCADE = 6;      // максимум каскадных слияний за один sub-step
@@ -19,7 +20,9 @@ export function createWorld(handlers = {}) {
     gravityScale: 1, // множитель гравитации (уровень/события)
     windX: 0,        // горизонтальная сила "солнечного ветра"
     wallFlash: 0,    // таймер подсветки стакана при ударе о стенку/дно
-    handlers, // { onMerge(newLevel,x,y), onSupernova(x,y), onGameOver() }
+    restitution: PHYSICS.restitution, // упругость (зависит от уровня/режима)
+    tremorPower: 0,  // микровибрация при "метеоритной дрожи"
+    handlers, // { onMerge, onSupernova, onJoker, onAbsorb, onGameOver }
   };
 
   const halfW = WORLD.width / 2;
@@ -34,6 +37,7 @@ export function createWorld(handlers = {}) {
       isMerging: false,
       landed: false,
       born: world.time,
+      special: null, // null | 'joker' | 'blackhole'
     };
   }
 
@@ -44,10 +48,30 @@ export function createWorld(handlers = {}) {
     return p;
   };
 
+  // --- Сброс спец-объекта (джокер / чёрная дыра) -------------------------
+  world.spawnSpecial = function (type, x) {
+    const r = type === 'blackhole' ? SPECIAL.blackHoleRadius : 14;
+    const p = {
+      id: nextId++,
+      level: 0,
+      r,
+      x: clamp(x, -halfW + r, halfW - r),
+      y: WORLD.spawnY,
+      vx: 0, vy: 0,
+      isMerging: false,
+      landed: false,
+      born: world.time,
+      special: type,
+    };
+    world.planets.push(p);
+    return p;
+  };
+
   // --- Интеграция --------------------------------------------------------
   function integrate(p, h) {
     p.vy += PHYSICS.gravity * world.gravityScale * h;
     p.vx += world.windX * h;
+    if (world.tremorPower > 0) p.vx += (Math.random() * 2 - 1) * world.tremorPower * h;
     const d = Math.pow(PHYSICS.velocityDamping, h * 120);
     p.vx *= d;
     p.vy *= d;
@@ -61,6 +85,12 @@ export function createWorld(handlers = {}) {
   }
 
   // --- Столкновение планета-планета (position-based) ---------------------
+  function massOf(p) {
+    let m = p.r * p.r;
+    if (p.special === 'blackhole') m *= 25; // чёрная дыра почти не сдвигается
+    return m;
+  }
+
   function collidePair(a, b) {
     const dx = b.x - a.x;
     const dy = b.y - a.y;
@@ -70,8 +100,8 @@ export function createWorld(handlers = {}) {
     const nx = dx / dist;
     const ny = dy / dist;
     const overlap = minDist - dist;
-    const ma = a.r * a.r;
-    const mb = b.r * b.r;
+    const ma = massOf(a);
+    const mb = massOf(b);
     const total = ma + mb;
     const ca = (mb / total) * overlap;
     const cb = (ma / total) * overlap;
@@ -84,7 +114,7 @@ export function createWorld(handlers = {}) {
     const rvy = b.vy - a.vy;
     const velAlongNormal = rvx * nx + rvy * ny;
     if (velAlongNormal < 0) {
-      const e = PHYSICS.restitution;
+      const e = world.restitution;
       const j = (-(1 + e) * velAlongNormal) / (1 / ma + 1 / mb);
       const ix = j * nx;
       const iy = j * ny;
@@ -171,9 +201,61 @@ export function createWorld(handlers = {}) {
     if (idx >= 0) world.planets.splice(idx, 1);
   }
 
+  // --- Чёрная дыра: притяжение и поглощение мелких планет ----------------
+  function blackHoleStep(h) {
+    const absorbed = new Set();
+    for (const bh of world.planets) {
+      if (bh.special !== 'blackhole') continue;
+      for (const p of world.planets) {
+        if (p === bh || p.special) continue;
+        const dx = bh.x - p.x;
+        const dy = bh.y - p.y;
+        const dist = Math.hypot(dx, dy) || 0.0001;
+        if (dist < SPECIAL.blackHolePull) {
+          const pull = 700 * (1 - dist / SPECIAL.blackHolePull) * h;
+          p.vx += (dx / dist) * pull;
+          p.vy += (dy / dist) * pull;
+        }
+        if (dist < bh.r + p.r && p.level <= SPECIAL.blackHoleAbsorbLevel) {
+          absorbed.add(p);
+        }
+      }
+    }
+    for (const p of absorbed) {
+      const idx = world.planets.indexOf(p);
+      if (idx >= 0) world.planets.splice(idx, 1);
+      if (world.handlers.onAbsorb) world.handlers.onAbsorb(p.x, p.y, p.level);
+    }
+  }
+
+  // --- Джокер: апгрейдит любую планету на уровень ------------------------
+  function specialSweep() {
+    for (let i = world.planets.length - 1; i >= 0; i--) {
+      const j = world.planets[i];
+      if (j.special !== 'joker') continue;
+      for (const p of world.planets) {
+        if (p === j || p.special) continue;
+        const dx = p.x - j.x;
+        const dy = p.y - j.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < j.r + p.r + MERGE_EPS) {
+          const nl = Math.min(MAX_LEVEL, p.level + 1);
+          const ox = p.x;
+          const oy = p.y;
+          removePlanet(j);
+          p.level = nl;
+          p.r = radiusOf(nl);
+          if (world.handlers.onJoker) world.handlers.onJoker(nl, ox, oy);
+          break;
+        }
+      }
+    }
+  }
+
   // --- Один шаг физики ---------------------------------------------------
   function substep(h) {
     for (const p of world.planets) integrate(p, h);
+    blackHoleStep(h);
     for (let iter = 0; iter < PHYSICS.solverIterations; iter++) {
       for (const p of world.planets) collideWalls(p);
       const n = world.planets.length;
@@ -188,6 +270,7 @@ export function createWorld(handlers = {}) {
       const done = mergeSweep();
       if (done === 0) break;
     }
+    specialSweep();
   }
 
   world.step = function (dt) {
@@ -197,6 +280,13 @@ export function createWorld(handlers = {}) {
     for (let i = 0; i < steps; i++) substep(h);
     world.time += dt;
     world.wallFlash = Math.max(0, world.wallFlash - dt);
+    // время жизни чёрной дыры
+    for (let i = world.planets.length - 1; i >= 0; i--) {
+      const p = world.planets[i];
+      if (p.special === 'blackhole' && world.time - p.born > SPECIAL.blackHoleLife) {
+        world.planets.splice(i, 1);
+      }
+    }
     world.updateLoss(dt);
   };
 
@@ -249,6 +339,8 @@ export function createWorld(handlers = {}) {
     world.danger = false;
     world.gameOver = false;
     world.wallFlash = 0;
+    world.restitution = PHYSICS.restitution;
+    world.tremorPower = 0;
   };
 
   return world;

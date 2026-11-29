@@ -1,15 +1,17 @@
-// state.js — машина состояний, очки, комбо, очередь, уровни, события, пауза.
+// state.js — машина состояний, очки, комбо, очередь, уровни, события, фичи, пауза.
 
 import {
   GAME, MAX_LEVEL, PLANETS, SUPERNOVA_SCORE,
   scoreForNewLevel, COMBO_WINDOW,
 } from './config.js';
+import { LEVELS, levelIndexForScore } from './config/levels.js';
+import { DIFFICULTY_MODES, difficultyFor, spawnWeights, EVENT_PARAMS } from './config/difficulty.js';
+import { FEVER, SPECIAL, QUESTS, QUEST_COUNT, QUEST_REWARD_FREE_SHAKES } from './config/features.js';
 import { createWorld } from './physics.js';
 import * as particles from './particles.js';
 import * as audio from './audio.js';
 import { t, setLang as setI18nLang } from './i18n.js';
 import * as sdk from './sdk.js';
-import { LEVELS, levelIndexForScore } from './levels.js';
 
 export const Phase = {
   LOADING: 'loading',
@@ -28,15 +30,18 @@ export function createGame() {
     autoPause: false,
     score: 0,
     best: 0,
+    bestHardcore: 0,
     soundOn: true,
     newBest: false,
     lang: 'ru',
+    modeId: 'classic',
 
     combo: 1,
+    maxCombo: 1,
     lastMergeAt: -1e9,
     maxLevel: 0,
 
-    queue: [0, 0],
+    queue: [],           // [{kind:'planet',level} | {kind:'special',special}]
     aimX: 0,
     dropCooldownTimer: 0,
     freeShakeUsed: 0,
@@ -49,10 +54,17 @@ export function createGame() {
     levelFrom: 0,
     levelFade: 1,
     bannerTimer: 0,
-    eventTimer: 12,
+    eventTimer: 14,
     eventType: null,
     eventTimeLeft: 0,
     eventWarnTimer: 0,
+
+    feverMeter: 0,
+    feverActive: false,
+    feverTimeLeft: 0,
+
+    quests: [],
+    toasts: [],
 
     world: null,
   };
@@ -60,14 +72,24 @@ export function createGame() {
   game.world = createWorld({
     onMerge: (lvl, x, y) => game.onMerge(lvl, x, y),
     onSupernova: (x, y) => game.onSupernova(x, y),
+    onJoker: (lvl, x, y) => game.onJoker(lvl, x, y),
+    onAbsorb: (x, y, lvl) => game.onAbsorb(x, y, lvl),
     onGameOver: () => game.endGame(),
   });
 
-  // --- Очередь сброса с учётом пула текущего уровня ----------------------
-  game.rollLevel = function () {
-    const max = LEVELS[game.levelIdx].spawnMax;
-    const weights = [];
-    for (let i = 0; i <= max; i++) weights.push(max - i + 1);
+  // --- Режим сложности --------------------------------------------------
+  game.getMode = function () { return DIFFICULTY_MODES[game.modeId] || DIFFICULTY_MODES.classic; };
+  game.toggleMode = function () {
+    game.modeId = game.modeId === 'classic' ? 'hardcore' : 'classic';
+    sdk.saveData({ best: game.best, bestHardcore: game.bestHardcore, sound: game.soundOn, lang: game.lang, mode: game.modeId });
+    return game.modeId;
+  };
+  game.getBest = function () { return game.modeId === 'hardcore' ? game.bestHardcore : game.best; };
+
+  // --- Очередь ----------------------------------------------------------
+  game.rollPlanetLevel = function () {
+    const max = difficultyFor(game.levelIdx).spawnMax;
+    const weights = spawnWeights(max);
     const total = weights.reduce((a, b) => a + b, 0);
     let r = Math.random() * total;
     for (let i = 0; i <= max; i++) {
@@ -77,8 +99,15 @@ export function createGame() {
     return 0;
   };
 
+  game.rollQueueItem = function () {
+    const r = Math.random();
+    if (r < SPECIAL.jokerChance) return { kind: 'special', special: 'joker' };
+    if (r < SPECIAL.jokerChance + SPECIAL.blackHoleChance) return { kind: 'special', special: 'blackhole' };
+    return { kind: 'planet', level: game.rollPlanetLevel() };
+  };
+
   game.fillQueue = function () {
-    game.queue = [game.rollLevel(), game.rollLevel()];
+    game.queue = [game.rollQueueItem(), game.rollQueueItem()];
   };
 
   // --- Уровни ------------------------------------------------------------
@@ -88,13 +117,14 @@ export function createGame() {
     game.levelIdx = idx;
     game.levelFade = 0;
     game.bannerTimer = 2.6;
-    const lvl = LEVELS[idx];
+    const d = difficultyFor(idx);
     game.eventType = null;
     game.eventTimeLeft = 0;
     game.eventWarnTimer = 0;
-    game.eventTimer = lvl.event
-      ? GAME.eventMinInterval + Math.random() * (GAME.eventMaxInterval - GAME.eventMinInterval)
-      : GAME.eventMinInterval;
+    game.eventTimer = d.event
+      ? d.eventInterval[0] + Math.random() * (d.eventInterval[1] - d.eventInterval[0])
+      : 12;
+    game.applyLevelModifiers();
     audio.playFanfare();
   };
 
@@ -104,29 +134,110 @@ export function createGame() {
   };
 
   // --- Очки --------------------------------------------------------------
+  game.scoreMult = function () {
+    let m = game.getMode().scoreMult;
+    if (game.feverActive) m *= FEVER.scoreMult;
+    return m;
+  };
+
   game.addScore = function (pts) {
-    game.score += pts;
-    if (game.score > game.best) {
-      game.best = game.score;
+    game.score += Math.round(pts);
+    if (game.score > game.getBest()) {
+      if (game.modeId === 'hardcore') game.bestHardcore = game.score;
+      else game.best = game.score;
       game.newBest = true;
     }
     game.checkLevel();
   };
 
+  // --- Fever -------------------------------------------------------------
+  game.activateFever = function () {
+    if (game.feverActive) return;
+    game.feverActive = true;
+    game.feverTimeLeft = FEVER.duration;
+    game.feverMeter = FEVER.meterMax;
+    audio.playFever();
+    game.addToast(t('fever'), '#ffdf66');
+  };
+
+  game.updateFever = function (dt) {
+    if (game.feverActive) {
+      game.feverTimeLeft -= dt;
+      if (game.feverTimeLeft <= 0) {
+        game.feverActive = false;
+        game.feverMeter = 0;
+      }
+    } else {
+      game.feverMeter = Math.max(0, game.feverMeter - FEVER.decayPerSec * dt);
+    }
+  };
+
+  // --- Тосты и задания ---------------------------------------------------
+  game.addToast = function (text, color = '#eef1ff') {
+    game.toasts.push({ text, color, time: 3.0 });
+  };
+
+  game.updateToasts = function (dt) {
+    for (let i = game.toasts.length - 1; i >= 0; i--) {
+      game.toasts[i].time -= dt;
+      if (game.toasts[i].time <= 0) game.toasts.splice(i, 1);
+    }
+  };
+
+  game.pickQuests = function () {
+    const pool = [...QUESTS];
+    const picked = [];
+    for (let i = 0; i < QUEST_COUNT && pool.length; i++) {
+      const idx = Math.floor(Math.random() * pool.length);
+      const def = pool.splice(idx, 1)[0];
+      picked.push({ def, progress: 0, done: false });
+    }
+    game.quests = picked;
+  };
+
+  game.questProgress = function (q) {
+    switch (q.def.metric) {
+      case 'combo': return game.maxCombo;
+      case 'level': return game.levelIdx + 1;
+      case 'planet': return game.maxLevel;
+      case 'score': return game.score;
+      default: return 0;
+    }
+  };
+
+  game.checkQuests = function () {
+    for (const q of game.quests) {
+      if (q.done) continue;
+      q.progress = game.questProgress(q);
+      if (q.progress >= q.def.target) {
+        q.done = true;
+        game.freeShakeUsed = Math.max(0, game.freeShakeUsed - QUEST_REWARD_FREE_SHAKES);
+        audio.playQuest();
+        const name = game.lang === 'en' ? q.def.en : q.def.ru;
+        game.addToast('★ ' + t('questDone') + ' ' + name + ' — ' + t('reward'), '#7fd17f');
+      }
+    }
+  };
+
+  // --- Слияния -----------------------------------------------------------
   game.onMerge = function (newLevel, x, y) {
     const cur = now();
     if (cur - game.lastMergeAt < COMBO_WINDOW) game.combo += 1;
     else game.combo = 1;
     game.lastMergeAt = cur;
+    game.maxCombo = Math.max(game.maxCombo, game.combo);
 
-    const mult = game.combo;
-    const pts = scoreForNewLevel(newLevel) * mult;
+    const fastRhythmBonus = game.eventType === 'fastRhythm' ? EVENT_PARAMS.fastRhythm.comboBonus : 0;
+    const mult = game.combo + fastRhythmBonus;
+    const pts = scoreForNewLevel(newLevel) * mult * game.scoreMult();
     game.addScore(pts);
     game.maxLevel = Math.max(game.maxLevel, newLevel);
 
-    // тряска камеры пропорциональна уровню слившейся планеты
     game.shakeFlash = Math.max(game.shakeFlash, 0.28);
     game.shakeStrength = Math.max(game.shakeStrength, 1 + newLevel * 0.6);
+
+    game.feverMeter = Math.min(FEVER.meterMax, game.feverMeter + FEVER.gainPerMerge + (game.combo >= FEVER.triggerCombo ? FEVER.gainPerMerge : 0));
+    if (game.feverMeter >= FEVER.meterMax) game.activateFever();
 
     const color = PLANETS[Math.min(newLevel, MAX_LEVEL)].colors[0];
     particles.burst(x, y, color, 16, 240);
@@ -135,7 +246,7 @@ export function createGame() {
     audio.playMerge(newLevel);
 
     const r = PLANETS[Math.min(newLevel, MAX_LEVEL)].radius;
-    particles.floatText(x, y - r * 0.6, '+' + pts, '#ffffff', 22);
+    particles.floatText(x, y - r * 0.6, '+' + Math.round(pts), '#ffffff', 22);
     if (mult >= 2) {
       particles.floatText(x, y - r * 0.6 - 24, t('combo', { n: mult }), '#ffd95a', 16, -46);
     }
@@ -145,7 +256,7 @@ export function createGame() {
   };
 
   game.onSupernova = function (x, y) {
-    const pts = SUPERNOVA_SCORE * Math.max(1, game.combo);
+    const pts = SUPERNOVA_SCORE * Math.max(1, game.combo) * game.scoreMult();
     game.addScore(pts);
     game.shakeFlash = Math.max(game.shakeFlash, 0.5);
     game.shakeStrength = Math.max(game.shakeStrength, 9);
@@ -153,19 +264,35 @@ export function createGame() {
     particles.burst(x, y, '#ffdf66', 30, 360);
     particles.ring(x, y, '#ffffff', 8, 130, 4, 0.7);
     particles.ring(x, y, '#ffdf66', 2, 90, 3, 0.6);
-    particles.floatText(x, y, '+' + pts, '#ffdf66', 30, -50);
+    particles.floatText(x, y, '+' + Math.round(pts), '#ffdf66', 30, -50);
     audio.playSupernova();
+  };
+
+  game.onJoker = function (newLevel, x, y) {
+    game.addScore(scoreForNewLevel(Math.max(0, newLevel - 1)) * game.scoreMult());
+    game.maxLevel = Math.max(game.maxLevel, newLevel);
+    particles.burst(x, y, '#b7ffd0', 20, 260);
+    particles.ring(x, y, '#b7ffd0', 4, 80, 2.5, 0.5);
+    particles.floatText(x, y - 30, t('joker') + '!', '#b7ffd0', 20, -46);
+    audio.playJoker();
+  };
+
+  game.onAbsorb = function (x, y, level) {
+    game.addScore(SPECIAL.blackHoleScore);
+    particles.burst(x, y, '#9a6aff', 8, 180);
+    audio.playAbsorb();
   };
 
   // --- Сброс -------------------------------------------------------------
   game.drop = function (worldX) {
     if (game.phase !== Phase.PLAYING || game.paused) return;
     if (game.dropCooldownTimer > 0) return;
-    const level = game.queue[0];
-    game.world.spawn(level, worldX);
+    const item = game.queue[0];
+    if (item.kind === 'special') game.world.spawnSpecial(item.special, worldX);
+    else game.world.spawn(item.level, worldX);
     audio.playDrop();
     game.queue.shift();
-    game.queue.push(game.rollLevel());
+    game.queue.push(game.rollQueueItem());
     game.dropCooldownTimer = GAME.dropCooldown;
   };
 
@@ -232,7 +359,7 @@ export function createGame() {
   game.setLanguage = function (lang) {
     game.lang = lang;
     setI18nLang(lang);
-    sdk.saveData({ best: game.best, sound: game.soundOn, lang });
+    sdk.saveData({ best: game.best, bestHardcore: game.bestHardcore, sound: game.soundOn, lang, mode: game.modeId });
   };
 
   // --- Жизненный цикл раунда ---------------------------------------------
@@ -242,6 +369,7 @@ export function createGame() {
     game.score = 0;
     game.newBest = false;
     game.combo = 1;
+    game.maxCombo = 1;
     game.lastMergeAt = -1e9;
     game.maxLevel = 0;
     game.aimX = 0;
@@ -253,14 +381,20 @@ export function createGame() {
     game.levelFrom = 0;
     game.levelFade = 1;
     game.bannerTimer = 0;
-    game.eventTimer = GAME.eventMinInterval;
+    game.eventTimer = 14;
     game.eventType = null;
     game.eventTimeLeft = 0;
     game.eventWarnTimer = 0;
+    game.feverMeter = 0;
+    game.feverActive = false;
+    game.feverTimeLeft = 0;
+    game.toasts.length = 0;
     game.manualPause = false;
     game.autoPause = false;
     game.paused = false;
+    game.pickQuests();
     game.fillQueue();
+    game.applyLevelModifiers();
     game.phase = Phase.PLAYING;
     sdk.gameplayStart();
   };
@@ -272,10 +406,9 @@ export function createGame() {
     game.manualPause = false;
     sdk.gameplayStop();
     audio.playGameOver();
-    sdk.saveData({ best: game.best, sound: game.soundOn, lang: game.lang });
+    sdk.saveData({ best: game.best, bestHardcore: game.bestHardcore, sound: game.soundOn, lang: game.lang, mode: game.modeId });
   };
 
-  // Рестарт после проигрыша (с межстраничной рекламой по кулдауну).
   game.restart = async function () {
     const cur = now();
     if (game.phase === Phase.GAME_OVER && cur - game.lastInterstitialAt > GAME.interstitialCooldown) {
@@ -292,7 +425,7 @@ export function createGame() {
   game.toggleSound = function () {
     game.soundOn = !game.soundOn;
     audio.setMuted(!game.soundOn);
-    sdk.saveData({ best: game.best, sound: game.soundOn, lang: game.lang });
+    sdk.saveData({ best: game.best, bestHardcore: game.bestHardcore, sound: game.soundOn, lang: game.lang, mode: game.modeId });
     return game.soundOn;
   };
 
@@ -303,25 +436,29 @@ export function createGame() {
 
   // --- Модификаторы и события -------------------------------------------
   game.applyLevelModifiers = function () {
-    const lvl = LEVELS[game.levelIdx];
-    let g = lvl.gravity;
-    if (game.eventType === 'gravityPulse') g *= 1.35;
+    const d = difficultyFor(game.levelIdx);
+    const mode = game.getMode();
+    let g = d.gravity * (1 + mode.gravityExtra);
+    if (game.eventType === 'gravityAnomaly') g *= EVENT_PARAMS.gravityAnomaly.gravityMult;
     game.world.gravityScale = g;
-    game.world.windX = game.eventType === 'solarWind' ? 70 : 0;
+    game.world.restitution = d.restitution;
+    game.world.windX = game.eventType === 'solarWind' ? EVENT_PARAMS.solarWind.windX : 0;
+    game.world.tremorPower = game.eventType === 'meteorTremor' ? EVENT_PARAMS.meteorTremor.power : 0;
   };
 
   game.triggerEvent = function () {
-    const lvl = LEVELS[game.levelIdx];
-    if (!lvl.event) return;
-    game.eventType = lvl.event;
-    game.eventTimeLeft = GAME.eventDuration;
-    game.eventWarnTimer = GAME.eventWarn;
+    const d = difficultyFor(game.levelIdx);
+    if (!d.event) return;
+    game.eventType = d.event;
+    game.eventTimeLeft = EVENT_PARAMS[d.event].duration;
+    game.eventWarnTimer = EVENT_PARAMS[d.event].warn;
     audio.playEventWarn();
   };
 
   game.updateEvents = function (dt) {
-    const lvl = LEVELS[game.levelIdx];
-    if (!lvl.event) {
+    const d = difficultyFor(game.levelIdx);
+    const aggro = game.getMode().eventAggro;
+    if (!d.event) {
       game.eventType = null;
       game.applyLevelModifiers();
       return;
@@ -331,7 +468,7 @@ export function createGame() {
       game.eventTimeLeft -= dt;
       if (game.eventTimeLeft <= 0) {
         game.eventType = null;
-        game.eventTimer = GAME.eventMinInterval + Math.random() * (GAME.eventMaxInterval - GAME.eventMinInterval);
+        game.eventTimer = (d.eventInterval[0] + Math.random() * (d.eventInterval[1] - d.eventInterval[0])) * aggro;
       }
     } else {
       game.eventTimer -= dt;
@@ -357,9 +494,12 @@ export function createGame() {
     const running = game.phase === Phase.PLAYING && !game.paused && !game.world.gameOver;
     if (running) {
       game.updateEvents(dt);
+      game.updateFever(dt);
+      game.checkQuests();
       game.world.step(dt);
     }
     if (!game.paused) particles.update(dt);
+    game.updateToasts(dt);
   };
 
   return game;
