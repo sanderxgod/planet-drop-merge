@@ -38,6 +38,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-yandex.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/lint.ps1
 ```
 
+## Тестирование
+
+```bash
+node scripts/selftest.mjs   # headless-тесты физики (11 тестов)
+node scripts/e2e.mjs        # E2E в headless-браузере (нужен сервер и Brave/Chromium)
+```
+
+E2E-тесты проверяют загрузку без ошибок, рендер канваса (десктоп + мобильный),
+старт/сброс/слияние, паузу (кнопка + Esc, заморозку, звук/язык), переходы уровней
+и game over/рестарт, сохраняя скриншоты в `test-artifacts/` (игнорируется Git).
+
 ## Структура
 
 - `index.html`, `styles.css` — оболочка и стили.

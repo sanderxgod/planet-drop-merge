@@ -7,6 +7,9 @@ dist-yandex/
 dist-yandex.zip
 _site/
 
+# Test artifacts
+test-artifacts/
+
 # Environment / secrets
 .env
 .env.*
