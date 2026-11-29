@@ -42,12 +42,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/lint.ps1
 
 ```bash
 node scripts/selftest.mjs   # headless-тесты физики (11 тестов)
-node scripts/e2e.mjs        # E2E в headless-браузере (нужен сервер и Brave/Chromium)
+npm run test:e2e            # E2E на Playwright (нужен сервер и Chromium/Brave)
 ```
 
-E2E-тесты проверяют загрузку без ошибок, рендер канваса (десктоп + мобильный),
-старт/сброс/слияние, паузу (кнопка + Esc, заморозку, звук/язык), переходы уровней
-и game over/рестарт, сохраняя скриншоты в `test-artifacts/` (игнорируется Git).
+E2E-тесты (Playwright, headless) проверяют загрузку без ошибок, рендер канваса
+(десктоп + мобильный), режимы сложности, сброс/слияние, Fever, спец-объекты, паузу
+(кнопка + Esc), переходы уровней, стресс-тест физики и game over/рестарт, сохраняя
+скриншоты в `test-artifacts/` (игнорируется Git).
 
 ## Структура
 
