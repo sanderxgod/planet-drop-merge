@@ -2,7 +2,7 @@
 
 const RU = {
   title: 'Planet Drop Merge',
-  tagline: 'Сбрасывай планеты и собирай Солнце!',
+  tagline: 'Сбрасывай планеты и собирай Чёрную дыру!',
   play: 'Играть',
   restart: 'Заново',
   resume: 'Продолжить',
@@ -17,7 +17,7 @@ const RU = {
   free: 'Бесплатно',
   ad: 'Реклама',
   combo: 'COMBO x{n}',
-  goal: 'Соберите Солнце!',
+  goal: 'Соберите Чёрную дыру!',
   loading: 'Загрузка…',
   danger: 'Опасно!',
   soundOn: 'Звук: вкл',
@@ -44,7 +44,7 @@ const RU = {
 
 const EN = {
   title: 'Planet Drop Merge',
-  tagline: 'Drop planets and build the Sun!',
+  tagline: 'Drop planets and build a black hole!',
   play: 'Play',
   restart: 'Restart',
   resume: 'Resume',
@@ -59,7 +59,7 @@ const EN = {
   free: 'Free',
   ad: 'Ad',
   combo: 'COMBO x{n}',
-  goal: 'Build the Sun!',
+  goal: 'Build the black hole!',
   loading: 'Loading…',
   danger: 'Danger!',
   soundOn: 'Sound: on',
@@ -87,7 +87,8 @@ const EN = {
 let lang = 'ru';
 
 export function setLang(l) {
-  lang = (l || '').toLowerCase().startsWith('en') ? 'en' : 'ru';
+  const code = (l || '').toLowerCase().slice(0, 2);
+  lang = ['ru', 'be', 'kk', 'uk'].includes(code) ? 'ru' : 'en';
 }
 
 export function getLang() {

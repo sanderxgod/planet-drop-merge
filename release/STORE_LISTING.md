@@ -9,7 +9,7 @@
 - EN: Drop planets, merge identical ones and build a black hole! A cozy space physics puzzle.
 
 ## Полное описание — RU
-Planet Drop Merge — уютная физическая головоломка в духе Suika Game в космическом сеттинге.
+Planet Drop Merge — уютная физическая головоломка в космическом сеттинге.
 Сбрасывай планеты в энергетический стакан: две одинаковые сливаются в более крупную. Пройди
 цепочку из 16 небесных тел — от метеорита до сверхмассивной чёрной дыры!
 
@@ -23,7 +23,7 @@ Planet Drop Merge — уютная физическая головоломка �
 - Вся графика процедурная, звук — Web Audio, без внешних ресурсов.
 
 ## Полное описание — EN
-Planet Drop Merge is a cozy space-themed physics puzzle in the spirit of Suika Game.
+Planet Drop Merge is a cozy space-themed physics puzzle in a space setting.
 Drop planets into an energy glass: two identical ones merge into a bigger one. Follow a
 16-step evolution chain — from a meteorite to a supermassive black hole!
 
@@ -46,8 +46,8 @@ Features:
 
 ## Категории, теги, рейтинг
 - Категория: Головоломки / Казуальные.
-- Теги: физика, слияние, космос, головоломка, казуальная, merger, suika.
+- Теги: физика, слияние, космос, головоломка, казуальная, merger.
 - Возрастной рейтинг: 0+ (без насилия, без внутренних покупок).
 
 ## Ключевые слова (SEO)
-планеты, слияние, головоломка, космос, suika, merger, physics, puzzle, merge games, space
+планеты, слияние, головоломка, космос, merger, physics, puzzle, merge games, space

@@ -185,7 +185,7 @@ async function main() {
   assert(await page.evaluate(() => window.__PDM__.game.phase === 'playing' && window.__PDM__.game.levelIdx === 0 && window.__PDM__.game.score === 0), 'чистый рестарт со сбросом уровня');
 
   console.log('\n[12] Ошибки консоли/страницы/сети');
-  const ext = (s) => /yandex\.ru|games\/sdk|favicon|Failed to load|post message|appId|SDK environment/i.test(String(s));
+  const ext = (s) => /yandex\.ru|games\/sdk|sdk.js|favicon|Failed to load|post message|appId|SDK environment/i.test(String(s));
   const realConsole = consoleErrors.filter((s) => !ext(s));
   const realPage = pageErrors.filter((s) => !ext(s));
   const realNet = badRequests.filter((s) => !ext(s));

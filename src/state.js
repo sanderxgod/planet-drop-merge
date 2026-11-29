@@ -440,16 +440,20 @@ export function createGame() {
     return game.phase === Phase.GAME_OVER && now() - game.gameOverAt > 0.5;
   };
 
+  game.applyMute = function () {
+    audio.setMuted(!game.soundOn || game.paused);
+  };
+
   game.toggleSound = function () {
     game.soundOn = !game.soundOn;
-    audio.setMuted(!game.soundOn);
+    game.applyMute();
     sdk.saveData({ best: game.best, bestHardcore: game.bestHardcore, sound: game.soundOn, lang: game.lang, mode: game.modeId });
     return game.soundOn;
   };
 
   game.setSound = function (on) {
     game.soundOn = !!on;
-    audio.setMuted(!game.soundOn);
+    game.applyMute();
   };
 
   // --- Модификаторы и события -------------------------------------------
@@ -506,9 +510,12 @@ export function createGame() {
 
     const wasPaused = game.paused;
     game.paused = game.manualPause || game.autoPause;
-    if (game.phase === Phase.PLAYING && game.paused !== wasPaused) {
-      if (game.paused) sdk.gameplayStop();
-      else sdk.gameplayStart();
+    if (game.paused !== wasPaused) {
+      if (game.phase === Phase.PLAYING) {
+        if (game.paused) sdk.gameplayStop();
+        else sdk.gameplayStart();
+      }
+      game.applyMute();
     }
 
     const running = game.phase === Phase.PLAYING && !game.paused && !game.world.gameOver;
