@@ -80,7 +80,7 @@
 - Валидация: `node --check` всех 10 модулей — OK; аудит импортов — 19 ссылок, 0 ошибок; smoke-тест машины состояний — OK.
 - Git: 4 осмысленных коммита, ветка `main`.
 
-_(репозиторий опубликован: https://github.com/sanderxgod/Yandex-game.git, ветка main)_
+_(репозиторий опубликован: https://github.com/sanderxgod/planet-drop-merge.git, ветка main)_
 
 ---
 
