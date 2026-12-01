@@ -6,8 +6,16 @@
   <meta name="description" content="Planet Drop Merge — физическая головоломка в космическом стиле" />
   <title>Planet Drop Merge</title>
   <link rel="stylesheet" href="./styles.css" />
-  <!-- SDK Яндекс Игр: в песочнице Яндекса доступен по относительному пути /sdk.js -->
-  <script src="/sdk.js"></script>
+  <script>
+    // SDK Яндекс Игр доступен только в песочнице Яндекса по пути /sdk.js.
+    // Вне песочницы (локально / GitHub Pages) игра работает через локальный мок.
+    (function () {
+      var s = document.createElement('script');
+      s.src = '/sdk.js';
+      s.onerror = function () { s.remove(); };
+      document.head.appendChild(s);
+    })();
+  </script>
 </head>
 <body>
   <div id="loading">
@@ -15,6 +23,6 @@
     <div class="loading-text">Загрузка…</div>
   </div>
   <canvas id="game"></canvas>
-  <script type="module" src="./src/main.js"></script>
+  <script src="./bundle.js"></script>
 </body>
 </html>
