@@ -1069,6 +1069,29 @@
     }
     return typeof navigator !== "undefined" && navigator.language || "ru";
   }
+  function getEnvironment() {
+    const env = !mock && ysdk && ysdk.environment ? ysdk.environment : null;
+    const appId = env && env.app ? env.app.id : "";
+    const lang2 = detectLang();
+    let payload = env && typeof env.payload === "string" ? env.payload : void 0;
+    let referrer = env && env.referrer && env.referrer.type === "promo" ? env.referrer : void 0;
+    if ((!payload || !referrer) && typeof location !== "undefined") {
+      try {
+        const p = new URLSearchParams(location.search);
+        if (!payload && p.get("payload")) payload = p.get("payload");
+        if (!referrer && p.get("promo_id")) {
+          referrer = {
+            type: "promo",
+            promoId: p.get("promo_id"),
+            intent: p.get("intent") || void 0,
+            inappId: p.get("inapp_id") || void 0
+          };
+        }
+      } catch (e) {
+      }
+    }
+    return { appId, lang: lang2, payload, referrer };
+  }
   async function loadData() {
     if (!mock && ysdk) {
       try {
@@ -2965,6 +2988,7 @@
   async function boot() {
     await initSDK();
     setLang(detectLang());
+    game.environment = getEnvironment();
     const data = await loadData();
     if (data.lang) setLang(data.lang);
     game.lang = getLang();

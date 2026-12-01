@@ -81,6 +81,16 @@ function saveLocal(data) {
   } catch (e) { /* ignore */ }
 }
 
+/**
+ * Environment — данные, которые Яндекс Игры передаёт игре при запуске
+ * (`ysdk.environment`). Структура соответствует контракту SDK.
+ * @typedef {Object} Environment
+ * @property {{ id: string }} app
+ * @property {{ lang: string }} i18n
+ * @property {string} [payload]
+ * @property {{ type: 'promo', promoId: string, intent?: string, inappId?: string }} [referrer]
+ */
+
 // --- инициализация -------------------------------------------------------
 export async function initSDK() {
   if (typeof window !== 'undefined' && typeof window.YaGames !== 'undefined') {
@@ -128,6 +138,32 @@ export function detectLang() {
     return ysdk.environment.i18n.lang;
   }
   return (typeof navigator !== 'undefined' && navigator.language) || 'ru';
+}
+
+// Возвращает Environment: app.id, язык, payload и referrer (запуск из промо).
+// Вне песочницы Яндекса (мок) payload/referrer читаются из URL-параметров.
+export function getEnvironment() {
+  const env = (!mock && ysdk && ysdk.environment) ? ysdk.environment : null;
+  const appId = env && env.app ? env.app.id : '';
+  const lang = detectLang();
+  let payload = env && typeof env.payload === 'string' ? env.payload : undefined;
+  let referrer = env && env.referrer && env.referrer.type === 'promo' ? env.referrer : undefined;
+
+  if ((!payload || !referrer) && typeof location !== 'undefined') {
+    try {
+      const p = new URLSearchParams(location.search);
+      if (!payload && p.get('payload')) payload = p.get('payload');
+      if (!referrer && p.get('promo_id')) {
+        referrer = {
+          type: 'promo',
+          promoId: p.get('promo_id'),
+          intent: p.get('intent') || undefined,
+          inappId: p.get('inapp_id') || undefined,
+        };
+      }
+    } catch (e) { /* ignore */ }
+  }
+  return { appId, lang, payload, referrer };
 }
 
 // --- данные игрока -------------------------------------------------------
@@ -223,6 +259,6 @@ export function onResume(cb) { listeners.resume.push(cb); }
 
 export default {
   initSDK, isMock, loadingReady, gameplayStart, gameplayStop,
-  detectLang, loadData, saveData,
+  detectLang, getEnvironment, loadData, saveData,
   showFullscreenAdv, showRewardedVideo, onPause, onResume,
 };

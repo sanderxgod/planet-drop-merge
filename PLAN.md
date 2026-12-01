@@ -259,5 +259,8 @@ _(репозиторий опубликован: https://github.com/sanderxgod/p
   игра работает через локальный мок, 404 в консоли не блокирует запуск).
 - Проверено: `file:///.../index.html`, `http://127.0.0.1:8080` и GitHub Pages — везде
   `phase=menu`, загрузка скрыта. `selftest.mjs` — все тесты зелёные.
+- SDK: добавлен `getEnvironment()` — чтение `ysdk.environment` (app.id, i18n.lang,
+  payload, referrer для запуска из промо) с fallback на URL-параметры в моке.
+  Результат сохраняется в `game.environment`.
 
 

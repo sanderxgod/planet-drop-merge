@@ -128,6 +128,7 @@ requestAnimationFrame(loop);
 async function boot() {
   await sdk.initSDK();
   setLang(sdk.detectLang());
+  game.environment = sdk.getEnvironment();
 
   const data = await sdk.loadData();
   if (data.lang) setLang(data.lang);
